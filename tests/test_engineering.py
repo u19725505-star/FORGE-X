@@ -17,7 +17,7 @@ class TestEngineering(unittest.TestCase):
     def test_mechanical(self):
         self.assertAlmostEqual(calculate("mechanical","kinetic_energy",{"mass_kg":10,"velocity_m_s":3})["results_si"]["kinetic_energy_j"],45)
     def test_invalid(self):
-        for args in [("structural","axial_stress",{"force_n":1,"area_m2":0}),("mechanical","kinetic_energy",{"mass_kg":math.nan,"velocity_m_s":1}),("civil","unknown",{})]:
+        for args in [("structural","axial_stress",{"force_n":1,"area_m2":0}),("mechanical","kinetic_energy",{"mass_kg":math.nan,"velocity_m_s":1}),("civil","unknown",{}),("structural","axial_stress",{"force_n":10**1000,"area_m2":1}),("mechanical","kinetic_energy",{"mass_kg":1e308,"velocity_m_s":1e308})]:
             with self.assertRaises(ValueError): calculate(*args)
 
 if __name__=="__main__": unittest.main()
