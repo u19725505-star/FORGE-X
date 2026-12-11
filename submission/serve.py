@@ -5,7 +5,6 @@ import inspect
 import contextvars
 import hashlib
 import forge_x_runtime as _forge_x_runtime
-import forge_x_agent as _forge_x_agent
 import forge_x_engine as _forge_x_engine
 # Copyright 2026 Google LLC
 #
@@ -337,14 +336,9 @@ async def _forge_x_official_run_tool(*args, **kwargs):
     _forge_x_result = await _forge_x_original_run_tool(*args, **kwargs)
 
     try:
-        _forge_x_agent.observe_tool_result(
-            args,
-            kwargs,
-            _forge_x_result
-        )
         _forge_x_engine.observe_tool_result(args, kwargs, _forge_x_result)
     except Exception as _forge_x_observation_error:
-        _forge_x_agent.record_event(
+        _forge_x_engine.event(
             "TOOL_OBSERVATION_ERROR",
             {"error": repr(_forge_x_observation_error)}
         )
@@ -549,23 +543,11 @@ async def run_tool(*args, **kwargs):
     try:
         result = _forge_x_runtime.prepare_tool_result(call)
 
-        observer = getattr(
-            _forge_x_agent,
-            "observe_tool_result",
-            None,
-        )
-
-        if callable(observer):
-            try:
-                observed = observer(call, {}, result)
-
-                if inspect.isawaitable(observed):
-                    await observed
-                _forge_x_engine.observe_tool_result((call,), {}, result)
-
-            except Exception:
-                # Observation failure must not fabricate success.
-                pass
+        try:
+            _forge_x_engine.observe_tool_result((call,), {}, result)
+        except Exception:
+            # Observation failure must not fabricate success.
+            _forge_x_engine.event("TOOL_OBSERVATION_ERROR", {"tool": call.get("name")})
 
         # The official PLE loop owns the tool-message envelope and
         # appends this returned string as the tool message content.
