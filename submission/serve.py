@@ -176,8 +176,9 @@ async def _forge_x_discover_mcp_tools(session):
             await session.log(f"FORGE-X MCP: discovered {len(catalog)} tools from {server_name}")
         except Exception as exc:
             await session.log(f"FORGE-X MCP discovery failed for {server_name}: {type(exc).__name__}: {exc}")
-    schema_chars = sum(len(json.dumps(x, ensure_ascii=False)) for x in definitions)
-    if len(definitions) <= 128 and schema_chars <= 40000:
+    base_tools = _forge_x_runtime.merge_tools(TOOLS)
+    schema_chars = sum(len(json.dumps(x, ensure_ascii=False)) for x in base_tools + definitions)
+    if len(base_tools) + len(definitions) <= 128 and schema_chars <= 40000:
         return definitions, registry
     # Large catalogs use the official-style search/call fallback.
     generic = [
