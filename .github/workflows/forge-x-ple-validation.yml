@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - master
+      - forge-x-notebook-rebuild
   pull_request:
 
 permissions:
