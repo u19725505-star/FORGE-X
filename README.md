@@ -19,9 +19,9 @@ Build an engineering workflow that connects source evidence, physical and constr
 
 ## Current development status
 
-The Kaggle development notebook has established a candidate integration against the pinned official PLE repository and completed local structural, compilation, and contract checks. These checks are development evidence only; they are **not** proof of successful official PLE task completion or benchmark performance.
+The notebook research has been mapped into a clean rebuild branch. The submission now includes a task-scoped engine for dimensional input validation, four-discipline calculations, source-excerpt evidence traceability, task events, and official task-MCP discovery/routing. The notebook-to-code lineage is documented in `research/NOTEBOOK_RESEARCH_MAP.md`.
 
-The next validation stage is to run the official PLE evaluation and artifact checks in a Docker-capable GitHub Actions environment, then evaluate against the official tasks using the competition-provided model configuration.
+These are implementation and deterministic-test capabilities—not proof of successful PLE task completion or benchmark performance. The current branch is still missing evaluator-produced public dev-set artifacts and a successful full `kit check`.
 
 ## Reproducibility and integrity
 
@@ -40,7 +40,7 @@ The next validation stage is to run the official PLE evaluation and artifact che
 
 ## Repository contents
 
-The official-submission candidate and validation workflow will be added after the exact generated bundle is transferred and checked against its recorded manifest. This repository README does not itself constitute a competition submission.
+The working submission is under `submission/`. The rebuild branch preserves `main` and the earlier experimental branch. The official PLE taskbridge is pinned to the source commit documented below. The repository is not yet submission-ready: the 29 public dev-set artifacts have not been generated or validated.
 
 ## License
 
@@ -79,7 +79,8 @@ PLE has two distinct evaluation workflows; do not confuse them:
 
 ### Current FORGE-X evidence
 
-- GitHub Actions validates Python syntax, deterministic tool behavior, the offline task-loop simulation, cross-discipline regression cases, and official kit submission validation/build.
+- GitHub Actions validates Python syntax, dimensional/evidence unit tests, deterministic tool behavior, the offline task-loop simulation, cross-discipline regression cases, and official kit submission validation/build.
+- The harness discovers and exposes task-provided MCP tools through the official taskbridge client.
 - The current workflow does **not** run `eval/run.py`, does not create official PLE task artifacts, and does not establish live-model task performance.
 - The structural axial-member trial under `submission/demo/structural_axial_member/` is an internal synthetic demonstration, not one of the official 29 tasks.
 
