@@ -1,3 +1,6 @@
+# Copyright 2026 FORGE-X contributors.
+# Licensed under the Apache License, Version 2.0.
+# See the repository LICENSE file for the full license text.
 import unittest
 import forge_x_engine as engine
 import forge_x_runtime as runtime
