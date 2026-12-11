@@ -139,6 +139,8 @@ def _q(x,k,u):
  return Quantity.parse(x[k],u).require(u,k)
 def calculate(discipline,method,inputs,evidence_ids=None):
  d,m=str(discipline).lower(),str(method).lower()
+ # Preserve the original four-tool runtime names as aliases for compatibility.
+ m={"flow_rate":"discharge","ohms_law":"ohms_law_current"}.get(m,m)
  if d not in METHODS or m not in METHODS[d]: raise ValueError("Unsupported discipline/method combination.")
  if not isinstance(inputs,dict): raise ValueError("inputs must be an object.")
  assumptions=[]
