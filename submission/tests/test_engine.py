@@ -79,5 +79,32 @@ class EngineTests(unittest.TestCase):
         self.assertIn("forge_x_calculate",names)
         self.assertIn("forge_x_record_evidence",names)
 
+
+    def test_quantity_algebra_and_imperial_units(self):
+        one_m=engine.Quantity.parse({"value":1,"unit":"m"},"m")
+        one_hundred_cm=engine.Quantity.parse({"value":100,"unit":"cm"},"m")
+        self.assertAlmostEqual((one_m+one_hundred_cm).to("m"),2.0)
+        self.assertAlmostEqual((one_m*one_hundred_cm).to("m2"),1.0)
+        with self.assertRaises(ValueError):
+            _=one_m+engine.Quantity.parse({"value":1,"unit":"kg"},"kg")
+        imperial=engine.calculate("structural","axial_stress",{
+            "force":{"value":10,"unit":"kip"},"area":{"value":10,"unit":"in2"}})
+        stress=engine.Quantity.parse({"value":imperial["result"],"unit":"Pa"},"Pa")
+        self.assertAlmostEqual(stress.to("psi"),1000.0,places=6)
+
+    def test_evidence_dependency_invalidation_blocks_reuse(self):
+        engine.begin_task("dependency test","/tmp")
+        engine.observe_tool_result(({"name":"read_file","arguments":{"path":"basis.txt"}},),{},"Fy = 50 ksi")
+        engine.record_evidence("E-FY","basis.txt","Fy = 50 ksi",50,"ksi","structural","SPECIFIED")
+        result=engine.calculate("structural","axial_stress",{
+            "force":{"value":10,"unit":"kip"},"area":{"value":10,"unit":"in2"}},["E-FY"])
+        self.assertEqual(result["evidence_ids"],["E-FY"])
+        invalidated=engine.invalidate_evidence("E-FY","source superseded")
+        self.assertIn(result["calculation_id"],invalidated["invalidated"])
+        with self.assertRaises(ValueError):
+            engine.calculate("structural","axial_stress",{
+                "force":{"value":10,"unit":"kip"},"area":{"value":10,"unit":"in2"}},["E-FY"])
+        engine.end_task("done")
+
 if __name__=="__main__":
     unittest.main()
