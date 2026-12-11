@@ -86,7 +86,7 @@ jobs:
           test -f submission/tests/test_engine.py
           test -f submission/tests/test_mcp.py
           python -m compileall -q submission
-          PYTHONPATH=submission FORGE_X_STATE_DIR=/tmp/forge-x-engine-tests python -m unittest discover -s submission/tests -v
+          uv run --project official-ple --with openai==3.26.1 --with websockets==15.0.1 env PYTHONPATH=submission FORGE_X_STATE_DIR=/tmp/forge-x-engine-tests python -m unittest discover -s submission/tests -v
           python - <<'PY'
           import ast
           from pathlib import Path
