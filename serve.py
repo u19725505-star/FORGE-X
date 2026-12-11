@@ -117,10 +117,8 @@ TOOLS = [
     ),
     tool(
         "forge_x_calculate",
-        "Run a deterministic allow-listed engineering calculation using SI units. Arithmetic checks do not establish code compliance or design adequacy.",
-        discipline="string",
-        method="string",
-        inputs="object",
+        "Run an allow-listed deterministic engineering calculation using SI units. This checks arithmetic only, not code compliance or design adequacy.",
+        discipline="string", method="string", inputs="object",
     ),
 ]
 
