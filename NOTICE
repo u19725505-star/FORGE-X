@@ -1,0 +1,6 @@
+This project includes the official PLE taskbridge implementation in submission/taskbridge.py,
+copied from google-research/ple at commit 8320f0402fdca9f42476607f72bcfd5271cd50c9.
+That file retains its original Google LLC copyright and Apache License 2.0 notice.
+
+FORGE-X-authored engine, adapter, tests and documentation are provided under the
+Apache License, Version 2.0. See LICENSE.

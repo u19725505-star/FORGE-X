@@ -1,47 +1,58 @@
-# minimal: a short tool-calling loop on Gemini 3.8 Flash
+# FORGE-X submission
 
-The smallest complete harness in this repository (under 250 lines of code in
-`serve.py`, built on `taskbridge.py`) and the easiest starting point for a
-custom agent. It calls the Google-sponsored `google-cloud/gemini-3.8-flash`
-model, so it needs no API key.
+**Federated Orchestration and Reasoning for Grounded Engineering**
 
-## How it works
+This harness is based on the official PLE Python taskbridge and the notebook research map in `../research/NOTEBOOK_RESEARCH_MAP.md`. It uses the Google-sponsored `google-cloud/gemini-3.8-flash` model declaration; no personal model API key is committed.
 
-`solve(session)` in `serve.py` implements the entire agent loop:
+## Runtime
 
-1. Sends a concise system prompt, the task instruction, and three tools (`bash`, `read_file`, and `write_file`).
-2. Executes each tool call inside the task container via `session.exec`,
-   `session.read_file`, or `session.write_file`, and returns the output to the
-   model along with the remaining task time in minutes.
-3. When the model responds without calling a tool, that response becomes
-   `final_message`. If a response is empty or truncated at the token limit, the
-   loop nudges the model to continue (up to `MAX_NUDGES = 3` times) and
-   concatenates truncated replies.
-4. Four minutes before the task deadline (`WRAP_UP_SEC`), any in-flight model call is cancelled and the model is asked for its final summary with `tool_choice="none"`.
-5. Transient API failures (`429`, `5xx`, or dropped connections) are logged and retried with backoff (`RETRY_WAITS`, 5 seconds to 2 minutes, stopping before the wrap-up deadline) without polluting the conversation history. If the endpoint returns a `400` context-length error, the older half of long tool outputs is trimmed to the first 1,000 characters (`CUT_KEEP`) and the call is retried.
+- `serve.py`: official PLE WebSocket loop, FORGE-X tool mediation, task MCP discovery/routing and deadline handling.
+- `taskbridge.py`: pinned official PLE taskbridge implementation.
+- `forge_x_runtime.py`: OpenAI-compatible local function-tool schemas and dispatch.
+- `forge_x_engine.py`: dimensional unit checks, four-discipline solver methods, task-scoped evidence traceability and audit events.
+- `forge_x_agent.py`: compatibility facade for the prior notebook-derived agent ledger.
+- `tests/test_engine.py`: deterministic dimensional, solver, evidence and task-isolation tests.
+- `tests/test_mcp.py`: offline tests for direct MCP tools and large-catalog search/call routing.
+- `submission.yaml`: model, install and serve configuration.
 
-Every non-empty text response updates `session.final_message` so `taskbridge`
-still sends the latest summary if the task is cancelled. Token usage is reported
-after each call via `session.usage`. Assistant messages are appended via
-`model_dump()` so provider-specific fields (like Gemini's thought signatures)
-are preserved across turns.
+## Engineering methods
 
-| File | Purpose |
+The local calculation tool supports:
+
+| Discipline | Methods |
 |---|---|
-| `serve.py` | Agent loop and tool definitions |
-| `taskbridge.py` | Serve protocol implementation (shared across Python samples) |
-| `requirements.txt` | Pinned `openai` and `websockets` dependencies |
-| `submission.yaml` | Model declaration, build command, and server startup command |
+| Structural | Axial stress, axial strain, Hooke's-law stress |
+| Civil | Rectangular area, prismatic volume, discharge |
+| Electrical | Ohm's-law current, electrical power, series resistance |
+| Mechanical | Newton's second law, kinetic energy, mechanical work |
 
-## Customizing
+Prefer unit-bearing inputs such as `{"value": 100, "unit": "kN"}`. Bare numeric inputs are interpreted in SI base units and explicitly flagged as assumptions. Supported units are defined in `forge_x_engine.py`; unsupported units and dimension mismatches are rejected.
 
-Because the OpenAI SDK reads `OPENAI_BASE_URL` and `OPENAI_API_KEY` (which the evaluator sets for every model), you can switch to any model in [`docs/models.md`](../../docs/models.md) just by changing `model_api` in `submission.yaml`.
+The numerical cross-check uses a second expression path over the same supplied inputs. It is **not** an independent engineering review. Every local calculation keeps `engineering_status=UNRESOLVED`, `engineering_signoff=false`, and `evidence_authenticated=false`.
 
-- For models with smaller context windows, set a lower `MAX_OUTPUT_TOKENS` (default `32000`) under `env:` in `submission.yaml`.
-- To try it locally without a Google Cloud project for `kit/model_proxy`, set
-  `model_api: gemini/gemini-3.8-flash` and put `GEMINI_API_KEY` in your
-  environment or `--env-file`. That entry runs locally only; submit it with a
-  `google-cloud/<id>` model.
-- Always generate your `artifacts/` with the same `model_api` you submit.
+## Evidence and MCP
 
-To keep the code minimal, this starter omits task MCP tools (so `kit check` prints a warning at the `mcp` stage), streaming, and compaction into notes (it only cuts old tool results once the context is full). See [`custom-openai`](../custom-openai/) for a full harness with those features, or [`plan-verify`](../plan-verify/) for a multi-role planner/worker/verifier loop built on `minimal`.
+The evidence tool accepts an exact excerpt only from a path previously read through the official `read_file` tool during the same task. It records the observed file-text hash, excerpt hash, source path and evidence class. This supports traceability but does not prove that a source is authentic, current, complete or correct.
+
+Task-provided MCP servers are initialized using `taskbridge.MCPClient`. Small tool catalogs are exposed directly as function tools. Large catalogs are exposed through `mcp_find` and `mcp_call`. Original PLE shell/file tools remain available.
+
+## Local tests
+
+```bash
+PYTHONPATH=. FORGE_X_STATE_DIR=/tmp/forge-x-tests \
+  python -m unittest discover -s tests -v
+```
+
+## Official PLE readiness
+
+A GitHub Actions pass establishes syntax, deterministic tests, offline loop behavior, and official kit validation/build only. It does not establish live model execution, public task success, hidden-task performance, or leaderboard score.
+
+Before a competition entry is ready:
+
+1. Run the official `python -m kit check` with the required Docker runtime, Harbor/task environment, and Google model proxy.
+2. Run the official `eval/run.py` on all 29 public dev tasks using this exact `model_api`.
+3. Preserve evaluator-produced files under `artifacts/` and run `python -m kit artifacts`.
+4. Confirm `python -m kit check` reports `ready to submit`.
+5. Commit the harness and validated artifacts, then follow the Kaggle competition's submission instructions.
+
+The Google-sponsored hosted model is not a personal API key, but local use of the official Google Cloud model proxy may require a Google Cloud project and can incur charges. Do not run it unless the cost is understood and authorized. The notebook experiments and this repository do not claim that any public dev task has been completed.
