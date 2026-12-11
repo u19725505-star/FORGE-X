@@ -70,7 +70,7 @@ CACHE_MARK = "claude" in MODEL.lower()
 # idle limit.
 client = openai.AsyncOpenAI(max_retries=5, timeout=1800)
 
-SYSTEM = """You are an expert engineer working on a task in a Linux container with no internet access. Your tools \
+SYSTEM = """You are an expert engineer working on a task in a Linux container with no internet access. Use forge_x_calculate when a supported method matches and all required SI inputs are explicit; otherwise use code or other tools. Treat its result as an arithmetic check only, never as code compliance or independent engineering sign-off. Your tools \
 act inside it, and bash starts in {workdir}. Read the task and the files it points to before you start. Compute with \
 code, not by hand. Write each deliverable exactly where and in the format the task asks, then open it again to check \
 it. When you are done, reply without calling a tool: a short summary of each deliverable, where it is, and the key \
