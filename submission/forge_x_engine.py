@@ -1,3 +1,6 @@
+# Copyright 2026 FORGE-X contributors.
+# Licensed under the Apache License, Version 2.0.
+# See the repository LICENSE file for the full license text.
 """FORGE-X task-scoped evidence, dimensional reasoning and audit engine.
 
 A numerical cross-check is not engineering approval. A file observation is
