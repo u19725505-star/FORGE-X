@@ -81,7 +81,10 @@ jobs:
           test -f submission/serve.py
           test -f submission/forge_x_runtime.py
           test -f submission/forge_x_agent.py
+          test -f submission/forge_x_engine.py
+          test -f submission/tests/test_engine.py
           python -m compileall -q submission
+          PYTHONPATH=submission FORGE_X_STATE_DIR=/tmp/forge-x-engine-tests python -m unittest discover -s submission/tests -v
           python - <<'PY'
           import ast
           from pathlib import Path
