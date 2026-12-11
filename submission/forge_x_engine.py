@@ -52,7 +52,7 @@ def event(kind,payload=None):
 def begin_task(instruction,workdir,task_id=None):
  task_id=task_id or "task-"+uuid.uuid4().hex
  ctx={"task_id":task_id,"instruction_sha256":digest(instruction),"workdir":str(workdir),"started_at":utc_now(),"status":"RUNNING","observed_files":{},"evidence_records":{},"graph":EvidenceGraph()}
- _TASK.set(ctx); _append("task.jsonl",{k:v for k,v in ctx.items() if k!="observed_files"}); event("TASK_STARTED",{"instruction_sha256":ctx["instruction_sha256"],"workdir":str(workdir)}); return task_id
+ _TASK.set(ctx); _append("task.jsonl",{k:v for k,v in ctx.items() if k not in {"observed_files","evidence_records","graph"}}); event("TASK_STARTED",{"instruction_sha256":ctx["instruction_sha256"],"workdir":str(workdir)}); return task_id
 def end_task(final_message=None):
  ctx=_TASK.get()
  if not ctx:return {"status":"NO_ACTIVE_TASK"}
