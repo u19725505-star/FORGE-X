@@ -1,0 +1,23 @@
+name: FORGE-X v2 checks
+
+on:
+  push:
+    branches: [forge-x-v2-clean]
+  pull_request:
+    branches: [forge-x-v2-clean]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-and-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile submission
+        run: python -m py_compile serve.py taskbridge.py forge_x/engineering.py tests/test_engineering.py
+      - name: Run deterministic unit tests
+        run: python -m unittest discover -s tests -v
