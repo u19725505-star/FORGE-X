@@ -18,6 +18,7 @@ import forge_x_engine as _forge_x_engine
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+# Modified by FORGE-X contributors: MCP discovery and engineering tool integration.
 
 """A minimal harness: one model, three tools, one loop.
 
