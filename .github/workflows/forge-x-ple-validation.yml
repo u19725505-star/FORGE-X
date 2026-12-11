@@ -146,10 +146,10 @@ jobs:
           assert result["verification_status"] == "NUMERICALLY_CONSISTENT", result
           assert result["engineering_status"] == "UNRESOLVED", result
 
-          events = Path("/tmp/forge-x-smoke-state/events.jsonl")
-          assert events.is_file(), "FORGE-X did not persist tool observation events"
+          events = Path("/tmp/forge-x-smoke-state/unscoped/events.jsonl")
+          assert events.is_file(), "FORGE-X did not persist task-scoped tool observation events"
           event_text = events.read_text(encoding="utf-8")
-          assert "OFFICIAL_TOOL_RESULT" in event_text, "Tool observation was not recorded"
+          assert "TOOL_RESULT_OBSERVED" in event_text, "Tool observation was not recorded"
           print("PASS: local tool returns the official PLE string content contract")
           print("PASS: deterministic result and independent numerical check")
           print("PASS: observation event persisted")
@@ -245,12 +245,17 @@ jobs:
           result = asyncio.run(serve.solve(FakeSession()))
           assert "9 J" in result, result
           assert len(calls) == 2, f"Expected tool turn and final turn, got {len(calls)}"
-          events = Path("/tmp/forge-x-loop-state/events.jsonl")
-          assert events.is_file(), "Task-loop evidence log was not written"
-          event_text = events.read_text(encoding="utf-8")
-          event_records = [json.loads(line) for line in event_text.splitlines() if line.strip()]
+          event_files = list(Path("/tmp/forge-x-loop-state").glob("task-*/events.jsonl"))
+          assert event_files, "Task-scoped audit log was not written"
+          event_records = [
+              json.loads(line)
+              for event_file in event_files
+              for line in event_file.read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
           event_types = {record.get("event_type") for record in event_records}
-          assert "OFFICIAL_TOOL_RESULT" in event_types, event_types
+          assert "TOOL_RESULT_OBSERVED" in event_types, event_types
+          assert "TASK_STARTED" in event_types and "TASK_ENDED" in event_types, event_types
           print("PASS: complete solve loop called the model twice")
           print("PASS: engineering tool was registered and invoked")
           print("PASS: tool result returned to the model as a PLE tool message")
