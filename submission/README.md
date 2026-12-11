@@ -12,6 +12,7 @@ This harness is based on the official PLE Python taskbridge and the notebook res
 - `forge_x_engine.py`: dimensional unit checks, four-discipline solver methods, task-scoped evidence traceability and audit events.
 - `forge_x_agent.py`: compatibility facade for the prior notebook-derived agent ledger.
 - `tests/test_engine.py`: deterministic dimensional, solver, evidence and task-isolation tests.
+- `tests/test_mcp.py`: offline tests for direct MCP tools and large-catalog search/call routing.
 - `submission.yaml`: model, install and serve configuration.
 
 ## Engineering methods
