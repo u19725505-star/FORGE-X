@@ -53,7 +53,9 @@ def parse_arguments(call):
 def prepare_tool_result(call):
  name=call.get("name") or call.get("function",{}).get("name"); args=parse_arguments(call)
  if name==TOOL_NAME:return calculate_and_verify(args)
- if name=="forge_x_record_evidence":return engine.record_evidence(**args)
+ if name=="forge_x_record_evidence":
+  args.setdefault("evidence_id","")
+  return engine.record_evidence(**args)
  raise ValueError("Unsupported FORGE-X local tool.")
 
 def tool_call_id(call): return call.get("id") or call.get("tool_call_id") or "forge-x-local-tool"
