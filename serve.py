@@ -217,7 +217,7 @@ async def run_tool(session, fn):
       )
     return f"error: there is no tool named {name}"
   # ValueError: content with an unpaired surrogate
-  except (taskbridge.TaskError, KeyError, ValueError) as exc:
+  except (taskbridge.TaskError, KeyError, ValueError, OverflowError) as exc:
     return f"error: {type(exc).__name__}: {exc}"
 
 
