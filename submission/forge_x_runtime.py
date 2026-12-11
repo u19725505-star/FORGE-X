@@ -1,3 +1,6 @@
+# Copyright 2026 FORGE-X contributors.
+# Licensed under the Apache License, Version 2.0.
+# See the repository LICENSE file for the full license text.
 """PLE local-tool adapter for the FORGE-X engineering engine."""
 from copy import deepcopy
 import json
