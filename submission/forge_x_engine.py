@@ -22,21 +22,21 @@ _STATE_ROOT = Path(os.environ.get("FORGE_X_STATE_DIR", "/tmp/forge-x-state"))
 D0=(0,0,0,0,0)
 UNITS={
  "1":(1.0,D0),"dimensionless":(1.0,D0),
- "kg":(1.0,(1,0,0,0,0)),"g":(1e-3,(1,0,0,0,0)),
+ "kg":(1.0,(1,0,0,0,0)),"g":(1e-3,(1,0,0,0,0)),"lbm":(0.45359237,(1,0,0,0,0)),
  "m":(1.0,(0,1,0,0,0)),"cm":(1e-2,(0,1,0,0,0)),"mm":(1e-3,(0,1,0,0,0)),
  "km":(1e3,(0,1,0,0,0)),"ft":(0.3048,(0,1,0,0,0)),"in":(0.0254,(0,1,0,0,0)),
  "m2":(1.0,(0,2,0,0,0)),"m^2":(1.0,(0,2,0,0,0)),"cm2":(1e-4,(0,2,0,0,0)),
  "mm2":(1e-6,(0,2,0,0,0)),"ft2":(0.09290304,(0,2,0,0,0)),"in2":(0.00064516,(0,2,0,0,0)),
  "m3":(1.0,(0,3,0,0,0)),"m^3":(1.0,(0,3,0,0,0)),"L":(1e-3,(0,3,0,0,0)),
- "ft3":(0.028316846592,(0,3,0,0,0)),
+ "ft3":(0.028316846592,(0,3,0,0,0)),"in3":(1.6387064e-5,(0,3,0,0,0)),"gal":(0.003785411784,(0,3,0,0,0)),
  "s":(1.0,(0,0,1,0,0)),"min":(60.0,(0,0,1,0,0)),"h":(3600.0,(0,0,1,0,0)),
- "N":(1.0,(1,1,-2,0,0)),"kN":(1000.0,(1,1,-2,0,0)),
- "Pa":(1.0,(1,-1,-2,0,0)),"kPa":(1000.0,(1,-1,-2,0,0)),"MPa":(1e6,(1,-1,-2,0,0)),"GPa":(1e9,(1,-1,-2,0,0)),
+ "N":(1.0,(1,1,-2,0,0)),"kN":(1000.0,(1,1,-2,0,0)),"lbf":(4.4482216152605,(1,1,-2,0,0)),"kip":(4448.2216152605,(1,1,-2,0,0)),
+ "Pa":(1.0,(1,-1,-2,0,0)),"kPa":(1000.0,(1,-1,-2,0,0)),"MPa":(1e6,(1,-1,-2,0,0)),"GPa":(1e9,(1,-1,-2,0,0)),"psi":(6894.757293168,(1,-1,-2,0,0)),"ksi":(6894757.293168,(1,-1,-2,0,0)),"psf":(47.88025898,(1,-1,-2,0,0)),
  "V":(1.0,(1,2,-3,-1,0)),"A":(1.0,(0,0,0,1,0)),
  "ohm":(1.0,(1,2,-3,-2,0)),"Ω":(1.0,(1,2,-3,-2,0)),
- "W":(1.0,(1,2,-3,0,0)),"kW":(1000.0,(1,2,-3,0,0)),
- "J":(1.0,(1,2,-2,0,0)),"kJ":(1000.0,(1,2,-2,0,0)),
- "m/s":(1.0,(0,1,-1,0,0)),"ft/s":(0.3048,(0,1,-1,0,0)),
+ "W":(1.0,(1,2,-3,0,0)),"kW":(1000.0,(1,2,-3,0,0)),"hp":(745.6998716,(1,2,-3,0,0)),
+ "J":(1.0,(1,2,-2,0,0)),"kJ":(1000.0,(1,2,-2,0,0)),"ft-lbf":(1.3558179483,(1,2,-2,0,0)),"in-lbf":(0.112984829,(1,2,-2,0,0)),
+ "m/s":(1.0,(0,1,-1,0,0)),"ft/s":(0.3048,(0,1,-1,0,0)),"mph":(0.44704,(0,1,-1,0,0)),"km/h":(0.2777777778,(0,1,-1,0,0)),
  "m/s2":(1.0,(0,1,-2,0,0)),"m/s^2":(1.0,(0,1,-2,0,0)),"ft/s2":(0.3048,(0,1,-2,0,0)),
 }
 def utc_now(): return datetime.now(timezone.utc).isoformat()
@@ -51,7 +51,7 @@ def event(kind,payload=None):
  p=payload or {}; r={"timestamp":utc_now(),"engine_version":ENGINE_VERSION,"task_id":(_TASK.get() or {}).get("task_id"),"event_type":kind,"payload":p,"payload_sha256":digest(p)}; _append("events.jsonl",r); return r
 def begin_task(instruction,workdir,task_id=None):
  task_id=task_id or "task-"+uuid.uuid4().hex
- ctx={"task_id":task_id,"instruction_sha256":digest(instruction),"workdir":str(workdir),"started_at":utc_now(),"status":"RUNNING","observed_files":{}}
+ ctx={"task_id":task_id,"instruction_sha256":digest(instruction),"workdir":str(workdir),"started_at":utc_now(),"status":"RUNNING","observed_files":{},"evidence_records":{},"graph":EvidenceGraph()}
  _TASK.set(ctx); _append("task.jsonl",{k:v for k,v in ctx.items() if k!="observed_files"}); event("TASK_STARTED",{"instruction_sha256":ctx["instruction_sha256"],"workdir":str(workdir)}); return task_id
 def end_task(final_message=None):
  ctx=_TASK.get()
@@ -82,6 +82,52 @@ class Quantity:
  def to(self,unit):
   if unit not in UNITS or self.dimensions!=UNITS[unit][1]: raise ValueError("Incompatible unit conversion.")
   return self.si_value/UNITS[unit][0]
+ def __add__(self,other):
+  if not isinstance(other,Quantity) or self.dimensions!=other.dimensions: raise ValueError("Cannot add quantities with incompatible dimensions.")
+  return Quantity(self.si_value+other.si_value,self.dimensions,self.assumed_si or other.assumed_si)
+ def __sub__(self,other):
+  if not isinstance(other,Quantity) or self.dimensions!=other.dimensions: raise ValueError("Cannot subtract quantities with incompatible dimensions.")
+  return Quantity(self.si_value-other.si_value,self.dimensions,self.assumed_si or other.assumed_si)
+ def __mul__(self,other):
+  if isinstance(other,Quantity): return Quantity(self.si_value*other.si_value,tuple(a+b for a,b in zip(self.dimensions,other.dimensions)),self.assumed_si or other.assumed_si)
+  return Quantity(self.si_value*float(other),self.dimensions,self.assumed_si)
+ def __truediv__(self,other):
+  if isinstance(other,Quantity):
+   if other.si_value==0: raise ZeroDivisionError("Quantity division by zero.")
+   return Quantity(self.si_value/other.si_value,tuple(a-b for a,b in zip(self.dimensions,other.dimensions)),self.assumed_si or other.assumed_si)
+  if float(other)==0: raise ZeroDivisionError("Quantity division by zero.")
+  return Quantity(self.si_value/float(other),self.dimensions,self.assumed_si)
+ def __pow__(self,power):
+  if not isinstance(power,int): raise ValueError("Only integer quantity powers are supported.")
+  return Quantity(self.si_value**power,tuple(a*power for a in self.dimensions),self.assumed_si)
+
+class EvidenceGraph:
+ def __init__(self):
+  self.nodes={}; self.edges={}
+ def add_node(self,node_id,status="ACTIVE"):
+  self.nodes[node_id]=status; self.edges.setdefault(node_id,set())
+ def _reachable(self,start,target):
+  seen=set(); stack=[start]
+  while stack:
+   node=stack.pop()
+   if node==target:return True
+   if node in seen:continue
+   seen.add(node); stack.extend(self.edges.get(node,()))
+  return False
+ def add_dependency(self,upstream,downstream):
+  self.add_node(upstream); self.add_node(downstream)
+  if upstream==downstream or self._reachable(downstream,upstream): raise ValueError("Evidence dependency cycle rejected.")
+  self.edges[upstream].add(downstream)
+ def invalidate(self,node_id,reason):
+  if node_id not in self.nodes: raise KeyError(node_id)
+  affected=[]; stack=[node_id]
+  while stack:
+   node=stack.pop()
+   if node in affected:continue
+   affected.append(node); self.nodes[node]="INVALIDATED"; stack.extend(self.edges.get(node,()))
+  return {"invalidated":affected,"reason":reason}
+ def summary(self):
+  return {"nodes":len(self.nodes),"invalidated":[k for k,v in self.nodes.items() if v=="INVALIDATED"]}
 
 METHODS={
  "structural":{"axial_stress","axial_strain","hookes_law_stress"},
@@ -96,6 +142,13 @@ def calculate(discipline,method,inputs,evidence_ids=None):
  if d not in METHODS or m not in METHODS[d]: raise ValueError("Unsupported discipline/method combination.")
  if not isinstance(inputs,dict): raise ValueError("inputs must be an object.")
  assumptions=[f"{k}: bare numeric interpreted in SI base units" for k,v in inputs.items() if not isinstance(v,dict)]
+ ctx=_TASK.get()
+ evidence_ids=list(evidence_ids or [])
+ if evidence_ids:
+  if not ctx: raise ValueError("Evidence IDs require an active task.")
+  missing=[eid for eid in evidence_ids if eid not in ctx["evidence_records"]]
+  invalid=[eid for eid in evidence_ids if eid in ctx["evidence_records"] and ctx["graph"].nodes.get(eid)=="INVALIDATED"]
+  if missing or invalid: raise ValueError(f"Evidence references unavailable or invalidated: missing={missing}, invalidated={invalid}")
  if m=="axial_stress":
   f,a=_q(inputs,"force","N"),_q(inputs,"area","m2")
   if a<=0: raise ValueError("Area must be positive.")
@@ -148,7 +201,11 @@ def calculate(discipline,method,inputs,evidence_ids=None):
  if not math.isfinite(result) or not math.isfinite(check): raise ValueError("Non-finite calculation result.")
  error=abs(result-check); status="NUMERICALLY_CONSISTENT" if error<=max(1e-12,abs(result)*1e-10) else "FAIL"
  rec={"calculation_id":"CAL-"+uuid.uuid4().hex[:16],"discipline":d,"method":m,"equation":eq,"normalized_inputs":x,"result_si":result,"result_unit":unit,"cross_check_si":check,"absolute_difference":error,"verification_status":status,"evidence_ids":list(evidence_ids or []),"input_assumptions":assumptions,"engineering_status":"UNRESOLVED","engineering_signoff":False,"evidence_authenticated":False,"timestamp":utc_now()}
- _append("calculations.jsonl",rec); event("CALCULATION_RECORDED",{"calculation_id":rec["calculation_id"],"method":m,"status":status})
+ _append("calculations.jsonl",rec)
+ if ctx:
+  ctx["graph"].add_node(rec["calculation_id"])
+  for eid in evidence_ids: ctx["graph"].add_dependency(eid,rec["calculation_id"])
+ event("CALCULATION_RECORDED",{"calculation_id":rec["calculation_id"],"method":m,"status":status})
  return {"discipline":d,"method":m,"equation":eq,"result":result,"unit":unit,"independent_result":check,"absolute_difference":error,"verification_status":status,"engineering_status":"UNRESOLVED","engineering_signoff":False,"evidence_authenticated":False,"calculation_id":rec["calculation_id"],"evidence_ids":rec["evidence_ids"],"input_assumptions":assumptions,"limitations":["Numerical cross-check is not independent engineering verification.","Source evidence is not authenticated by this tool.","Codes, load combinations, boundary conditions and design criteria require task-specific review.","No professional engineering signoff is implied."]}
 
 def observe_tool_result(args,kwargs,result):
@@ -169,11 +226,12 @@ def observe_tool_result(args,kwargs,result):
 def record_evidence(evidence_id,source_path,excerpt,value,unit=None,discipline=None,evidence_class="DOCUMENTED"):
  ctx=_TASK.get()
  if not ctx: raise ValueError("No active task context.")
+ if evidence_id and evidence_id in ctx["evidence_records"]: raise ValueError("Duplicate evidence ID.")
  if source_path not in ctx["observed_files"]: raise ValueError("Source path has not been observed through read_file in this task.")
  if not excerpt or excerpt not in ctx["observed_files"][source_path]["text"]: raise ValueError("Excerpt must match text returned by read_file.")
  if evidence_class not in {"DOCUMENTED","SPECIFIED","MEASURED","ASSUMPTION","ESTIMATE"}: raise ValueError("Unsupported evidence class.")
  rec={"evidence_id":evidence_id or "EVD-"+uuid.uuid4().hex[:16],"source_path":source_path,"source_sha256":ctx["observed_files"][source_path]["sha256"],"excerpt":excerpt,"excerpt_sha256":digest(excerpt),"value":value,"unit":unit,"discipline":discipline,"evidence_class":evidence_class,"source_authenticated":False,"status":"OBSERVED_NOT_AUTHENTICATED","timestamp":utc_now()}
- _append("evidence.jsonl",rec); event("EVIDENCE_RECORDED",{"evidence_id":rec["evidence_id"],"source_path":source_path,"class":evidence_class}); return rec
+ _append("evidence.jsonl",rec); ctx["evidence_records"][rec["evidence_id"]]=rec; ctx["graph"].add_node(rec["evidence_id"]); event("EVIDENCE_RECORDED",{"evidence_id":rec["evidence_id"],"source_path":source_path,"class":evidence_class}); return rec
 
 def prepare_messages(messages):
  prompt=("You are FORGE-X, an autonomous engineering agent in the official PLE task container. Inspect the task and referenced files first. Plan deliverables, constraints, criteria, assumptions and missing inputs. Use only exposed tools. Read source files before extracting facts. For important facts, call forge_x_record_evidence with an exact excerpt from a file previously read; this is traceability, not source authentication. Use forge_x_calculate for supported quantitative methods and attach evidence IDs where available. Prefer {value, unit} inputs; bare numbers are assumed SI base units and flagged. Numerical cross-checks are not independent engineering verification or professional signoff. Check dimensions, units, codes, load cases, boundary conditions and safety margins. Produce every requested deliverable at the exact path, then re-open and inspect it. Report missing evidence, assumptions, unresolved checks and failed tests honestly. Finish with deliverables, key results, verification and unresolved risks.")
@@ -181,6 +239,13 @@ def prepare_messages(messages):
  if any(isinstance(m,dict) and m.get("role")=="system" and "You are FORGE-X" in str(m.get("content","")) for m in messages): return messages
  return [{"role":"system","content":prompt}]+list(messages)
 
+def invalidate_evidence(evidence_id,reason):
+ ctx=_TASK.get()
+ if not ctx or evidence_id not in ctx["evidence_records"]: raise ValueError("Unknown evidence ID.")
+ result=ctx["graph"].invalidate(evidence_id,reason)
+ event("EVIDENCE_INVALIDATED",result)
+ return result
+
 def task_status():
  ctx=_TASK.get()
- return {"task":{k:v for k,v in (ctx or {}).items() if k!="observed_files"},"observed_files":list((ctx or {}).get("observed_files",{})),"state_dir":str(_task_dir())}
+ return {"task":{k:v for k,v in (ctx or {}).items() if k not in {"observed_files","evidence_records","graph"}},"observed_files":list((ctx or {}).get("observed_files",{})),"evidence_count":len((ctx or {}).get("evidence_records",{})),"graph":(ctx or {}).get("graph").summary() if ctx else {},"state_dir":str(_task_dir())}
