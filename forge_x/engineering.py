@@ -16,8 +16,11 @@ def _n(d, k, lo=None, gt=False):
     return v
 
 def _out(d,m,f,ins,outs,res,tol,assumptions):
-    ok=all(math.isfinite(v) for v in outs.values()) and math.isfinite(res) and abs(res)<=tol
-    return {"ok":True,"discipline":d,"method":m,"formula":f,"inputs_si":ins,"results_si":outs,
+    finite=all(math.isfinite(v) for v in outs.values()) and math.isfinite(res) and math.isfinite(tol)
+    if not finite:
+        raise ValueError("calculation overflowed or produced a non-finite result")
+    ok=abs(res)<=tol
+    return {"ok":ok,"discipline":d,"method":m,"formula":f,"inputs_si":ins,"results_si":outs,
       "arithmetic_check":{"type":"equation_identity_residual","absolute_residual":abs(res),"tolerance":tol,"status":"CONSISTENT" if ok else "INCONSISTENT"},
       "engineering_review":"REQUIRED","code_compliance":"NOT_ASSESSED","input_provenance":"Caller-supplied; not independently authenticated","assumptions":assumptions}
 
