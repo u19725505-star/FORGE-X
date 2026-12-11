@@ -3,11 +3,17 @@ import math
 
 def _n(d, k, lo=None, gt=False):
     v=d.get(k)
-    if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v):
+    if isinstance(v,bool) or not isinstance(v,(int,float)):
+        raise ValueError(f"{k} must be a finite number")
+    try:
+        v=float(v)
+    except (OverflowError, ValueError):
+        raise ValueError(f"{k} must be a finite number") from None
+    if not math.isfinite(v):
         raise ValueError(f"{k} must be a finite number")
     if lo is not None and (v<=lo if gt else v<lo):
         raise ValueError(f"{k} must be {'>' if gt else '>='} {lo}")
-    return float(v)
+    return v
 
 def _out(d,m,f,ins,outs,res,tol,assumptions):
     ok=all(math.isfinite(v) for v in outs.values()) and math.isfinite(res) and abs(res)<=tol
