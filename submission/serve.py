@@ -154,7 +154,8 @@ async def _forge_x_discover_mcp_tools(session):
                 if len(alias) > 64:
                     alias = alias[:52] + "_" + hashlib.sha1(alias.encode()).hexdigest()[:11]
                 if alias in registry:
-                    alias = alias[:52] + f"_{len(registry):11d}"[-11:]
+                    suffix = str(len(registry))
+                    alias = alias[:63 - len(suffix)] + "_" + suffix
                 schema = item.get("inputSchema")
                 if not isinstance(schema, dict) or schema.get("type") != "object":
                     schema = {"type": "object", "properties": {}}
