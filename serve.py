@@ -1,9 +1,3 @@
-
-# FORGE-X CELL 27 INTEGRATION
-import json
-import inspect
-import forge_x_runtime as _forge_x_runtime
-import forge_x_agent as _forge_x_agent
 # Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -32,6 +26,7 @@ import re
 
 import openai
 import taskbridge
+from forge_x.engineering import calculate as forge_x_calculate
 
 MODEL = os.environ["MODEL_NAME"]
 # The model's highest reasoning level: max for Claude, GLM, GPT-6 and
@@ -75,7 +70,7 @@ CACHE_MARK = "claude" in MODEL.lower()
 # idle limit.
 client = openai.AsyncOpenAI(max_retries=5, timeout=1800)
 
-SYSTEM = """You are an expert engineer working on a task in a Linux container with no internet access. Your tools \
+SYSTEM = """You are an expert engineer working on a task in a Linux container with no internet access. Use forge_x_calculate when a supported method matches and all required SI inputs are explicit; otherwise use code or other tools. Treat its result as an arithmetic check only, never as code compliance or independent engineering sign-off. Your tools \
 act inside it, and bash starts in {workdir}. Read the task and the files it points to before you start. Compute with \
 code, not by hand. Write each deliverable exactly where and in the format the task asks, then open it again to check \
 it. When you are done, reply without calling a tool: a short summary of each deliverable, where it is, and the key \
@@ -119,6 +114,11 @@ TOOLS = [
         "Create or overwrite a file; parent folders are created.",
         path="string",
         content="string",
+    ),
+    tool(
+        "forge_x_calculate",
+        "Run an allow-listed deterministic engineering calculation using SI units. This checks arithmetic only, not code compliance or design adequacy.",
+        discipline="string", method="string", inputs="object",
     ),
 ]
 
@@ -200,6 +200,9 @@ async def run_tool(session, fn):
         " again"
     )
   try:
+    if name == "forge_x_calculate":
+      result = forge_x_calculate(args["discipline"], args["method"], args["inputs"])
+      return clip(json.dumps(result, sort_keys=True, allow_nan=False))
     if name == "bash":
       result = await session.exec(args["command"])
       return clip(f"exit code {result['exit_code']}\n{result['output']}")
@@ -214,34 +217,8 @@ async def run_tool(session, fn):
       )
     return f"error: there is no tool named {name}"
   # ValueError: content with an unpaired surrogate
-  except (taskbridge.TaskError, KeyError, ValueError) as exc:
+  except (taskbridge.TaskError, KeyError, ValueError, OverflowError) as exc:
     return f"error: {type(exc).__name__}: {exc}"
-
-
-# =============================================================================
-# FORGE-X | OFFICIAL TOOL RESULT OBSERVATION
-# Original PLE tool execution remains authoritative.
-# =============================================================================
-
-_forge_x_original_run_tool = run_tool
-
-async def _forge_x_official_run_tool(*args, **kwargs):
-    _forge_x_result = await _forge_x_original_run_tool(*args, **kwargs)
-
-    try:
-        _forge_x_agent.observe_tool_result(
-            args,
-            kwargs,
-            _forge_x_result
-        )
-    except Exception as _forge_x_observation_error:
-        _forge_x_agent.record_event(
-            "TOOL_OBSERVATION_ERROR",
-            {"error": repr(_forge_x_observation_error)}
-        )
-
-    return _forge_x_result
-
 
 
 async def recover(session, messages, exc, waits, until):
@@ -332,12 +309,11 @@ async def solve(session):
     if wrap_up and messages[-1:] != [WRAP_UP]:  # asked once, also on a retry
       messages.append(dict(WRAP_UP))
     try:  # a call still running when the wrap-up starts is stopped
-      messages = _forge_x_agent.prepare_messages(messages)
       reply = await asyncio.wait_for(
           client.chat.completions.create(
               model=MODEL,
-              messages=marked(_forge_x_agent.prepare_messages(messages)),
-              tools=_forge_x_runtime.merge_tools(TOOLS),
+              messages=marked(messages),
+              tools=TOOLS,
               tool_choice="none" if wrap_up else "auto",
               reasoning_effort=EFFORT,
               max_completion_tokens=MAX_OUTPUT_TOKENS,
@@ -400,66 +376,6 @@ async def solve(session):
       messages[-1][
           "content"
       ] += f"\n[{int(session.time_left() // 60)} minutes left]"
-
-
-
-
-# =============================================================================
-# FORGE-X CELL 27 â€” LOCAL ENGINEERING TOOL MEDIATION
-# =============================================================================
-
-async def run_tool(*args, **kwargs):
-
-    call = _forge_x_runtime.extract_tool_call({
-        "args": args,
-        "kwargs": kwargs,
-    })
-
-    if call is None:
-        return await _forge_x_official_run_tool(
-            *args,
-            **kwargs,
-        )
-
-    try:
-        result = _forge_x_runtime.prepare_tool_result(call)
-
-        observer = getattr(
-            _forge_x_agent,
-            "observe_tool_result",
-            None,
-        )
-
-        if callable(observer):
-            try:
-                observed = observer(call, {}, result)
-
-                if inspect.isawaitable(observed):
-                    await observed
-
-            except Exception:
-                # Observation failure must not fabricate success.
-                pass
-
-        # The official PLE loop owns the tool-message envelope and
-        # appends this returned string as the tool message content.
-        return json.dumps(
-            result,
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-
-    except Exception as exc:
-
-        error = {
-            "error": type(exc).__name__,
-            "message": str(exc),
-            "verification_status": "UNRESOLVED",
-            "engineering_status": "UNRESOLVED",
-        }
-
-        # Preserve the official loop's string-only tool result contract.
-        return json.dumps(error, ensure_ascii=False)
 
 
 if __name__ == "__main__":
