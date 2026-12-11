@@ -141,7 +141,11 @@ def calculate(discipline,method,inputs,evidence_ids=None):
  d,m=str(discipline).lower(),str(method).lower()
  if d not in METHODS or m not in METHODS[d]: raise ValueError("Unsupported discipline/method combination.")
  if not isinstance(inputs,dict): raise ValueError("inputs must be an object.")
- assumptions=[f"{k}: bare numeric interpreted in SI base units" for k,v in inputs.items() if not isinstance(v,dict)]
+ assumptions=[]
+ for k,v in inputs.items():
+  if isinstance(v,dict): continue
+  if isinstance(v,list) and all(isinstance(item,dict) for item in v): continue
+  assumptions.append(f"{k}: bare numeric interpreted in SI base units")
  ctx=_TASK.get()
  evidence_ids=list(evidence_ids or [])
  if evidence_ids:
