@@ -2,8 +2,11 @@
 # FORGE-X CELL 27 INTEGRATION
 import json
 import inspect
+import contextvars
+import hashlib
 import forge_x_runtime as _forge_x_runtime
 import forge_x_agent as _forge_x_agent
+import forge_x_engine as _forge_x_engine
 # Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -123,6 +126,110 @@ TOOLS = [
 ]
 
 
+# =============================================================================
+# FORGE-X | TASK MCP DISCOVERY AND ROUTING
+# Uses the official taskbridge.MCPClient and task-scoped contextvars.
+# =============================================================================
+_FORGE_X_MCP_REGISTRY = contextvars.ContextVar("forge_x_mcp_registry", default={})
+_FORGE_X_MCP_TOOL_DEFS = contextvars.ContextVar("forge_x_mcp_tool_defs", default=[])
+
+async def _forge_x_discover_mcp_tools(session):
+    registry, definitions = {}, []
+    for server in getattr(session, "mcp_servers", []):
+        server_name = str(server.get("name") or "server")
+        url = server.get("url")
+        if not url:
+            continue
+        try:
+            client = taskbridge.MCPClient(session, url, client="forge-x")
+            await client.initialize()
+            catalog = await client.list_tools()
+            for item in catalog:
+                original_name = str(item.get("name") or "")
+                if not original_name:
+                    continue
+                safe_server = re.sub(r"[^A-Za-z0-9_-]", "_", server_name)
+                safe_tool = re.sub(r"[^A-Za-z0-9_-]", "_", original_name)
+                alias = f"mcp__{safe_server}__{safe_tool}"
+                if len(alias) > 64:
+                    alias = alias[:52] + "_" + hashlib.sha1(alias.encode()).hexdigest()[:11]
+                if alias in registry:
+                    alias = alias[:52] + f"_{len(registry):11d}"[-11:]
+                schema = item.get("inputSchema")
+                if not isinstance(schema, dict) or schema.get("type") != "object":
+                    schema = {"type": "object", "properties": {}}
+                registry[alias] = {
+                    "client": client,
+                    "server": server_name,
+                    "tool": original_name,
+                    "description": str(item.get("description") or ""),
+                    "schema": schema,
+                }
+                definitions.append({
+                    "type": "function",
+                    "function": {
+                        "name": alias,
+                        "description": (str(item.get("description") or f"Call {original_name} on {server_name}")[:4000]),
+                        "parameters": schema,
+                    },
+                })
+            await session.log(f"FORGE-X MCP: discovered {len(catalog)} tools from {server_name}")
+        except Exception as exc:
+            await session.log(f"FORGE-X MCP discovery failed for {server_name}: {type(exc).__name__}: {exc}")
+    schema_chars = sum(len(json.dumps(x, ensure_ascii=False)) for x in definitions)
+    if len(definitions) <= 128 and schema_chars <= 40000:
+        return definitions, registry
+    # Large catalogs use the official-style search/call fallback.
+    generic = [
+        {"type":"function","function":{"name":"mcp_find","description":"Search available task MCP tools by name or description. Returns aliases to use with mcp_call.","parameters":{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"}},"required":["query"],"additionalProperties":False}}},
+        {"type":"function","function":{"name":"mcp_call","description":"Call a task MCP tool by its alias returned from mcp_find.","parameters":{"type":"object","properties":{"tool_name":{"type":"string"},"arguments":{"type":"object"}},"required":["tool_name","arguments"],"additionalProperties":False}}},
+    ]
+    return generic, registry
+
+def _forge_x_find_call(args, kwargs):
+    for item in list(args or ()) + list((kwargs or {}).values()):
+        if isinstance(item, dict) and ("name" in item or "function" in item):
+            return item
+    return None
+
+def _forge_x_call_parts(call):
+    name = call.get("name") or call.get("function", {}).get("name")
+    function = call.get("function", call)
+    raw = function.get("arguments", "{}") if isinstance(function, dict) else "{}"
+    parsed = json.loads(raw) if isinstance(raw, str) else raw
+    if not isinstance(parsed, dict):
+        raise ValueError("Tool arguments must be an object")
+    return name, parsed
+
+async def _forge_x_call_mcp(session, alias, arguments):
+    entry = _FORGE_X_MCP_REGISTRY.get().get(alias)
+    if not entry:
+        raise ValueError(f"Unknown MCP tool alias: {alias}")
+    result = await entry["client"].call_tool(entry["tool"], arguments)
+    _forge_x_engine.observe_tool_result(({"name": alias, "arguments": arguments},), {}, result)
+    return clip(json.dumps(result, ensure_ascii=False, default=str))
+
+async def _forge_x_handle_mcp(session, call):
+    name, arguments = _forge_x_call_parts(call)
+    registry = _FORGE_X_MCP_REGISTRY.get()
+    if name in registry:
+        return await _forge_x_call_mcp(session, name, arguments)
+    if name == "mcp_find":
+        query = str(arguments.get("query", "")).lower()
+        limit = max(1, min(int(arguments.get("limit", 20)), 50))
+        found = []
+        for alias, item in registry.items():
+            haystack = (alias + " " + item["server"] + " " + item["tool"] + " " + item["description"]).lower()
+            if query in haystack:
+                found.append({"tool_name": alias, "server": item["server"], "tool": item["tool"], "description": item["description"], "input_schema": item["schema"]})
+            if len(found) >= limit:
+                break
+        return json.dumps(found, ensure_ascii=False, default=str)
+    if name == "mcp_call":
+        return await _forge_x_call_mcp(session, str(arguments.get("tool_name", "")), arguments.get("arguments", {}))
+    return None
+
+
 def clip(text):
   """Truncates `text` in the middle if it exceeds `RESULT_CHARS` characters.
 
@@ -234,6 +341,7 @@ async def _forge_x_official_run_tool(*args, **kwargs):
             kwargs,
             _forge_x_result
         )
+        _forge_x_engine.observe_tool_result(args, kwargs, _forge_x_result)
     except Exception as _forge_x_observation_error:
         _forge_x_agent.record_event(
             "TOOL_OBSERVATION_ERROR",
@@ -320,6 +428,11 @@ async def solve(session):
   Returns:
     The final summary message from the model.
   """
+  _forge_x_engine.begin_task(session.instruction, session.workdir)
+  _forge_x_mcp_tools, _forge_x_mcp_registry = await _forge_x_discover_mcp_tools(session)
+  _FORGE_X_MCP_REGISTRY.set(_forge_x_mcp_registry)
+  _FORGE_X_MCP_TOOL_DEFS.set(_forge_x_mcp_tools)
+  await session.log(f"FORGE-X initialized; task MCP tools available: {len(_forge_x_mcp_registry)}")
   messages = [
       {"role": "system", "content": SYSTEM.format(workdir=session.workdir)},
       {"role": "user", "content": session.instruction},
@@ -332,12 +445,12 @@ async def solve(session):
     if wrap_up and messages[-1:] != [WRAP_UP]:  # asked once, also on a retry
       messages.append(dict(WRAP_UP))
     try:  # a call still running when the wrap-up starts is stopped
-      messages = _forge_x_agent.prepare_messages(messages)
+      messages = _forge_x_engine.prepare_messages(messages)
       reply = await asyncio.wait_for(
           client.chat.completions.create(
               model=MODEL,
-              messages=marked(_forge_x_agent.prepare_messages(messages)),
-              tools=_forge_x_runtime.merge_tools(TOOLS),
+              messages=marked(messages),
+              tools=_forge_x_runtime.merge_tools(TOOLS) + _FORGE_X_MCP_TOOL_DEFS.get(),
               tool_choice="none" if wrap_up else "auto",
               reasoning_effort=EFFORT,
               max_completion_tokens=MAX_OUTPUT_TOKENS,
@@ -373,6 +486,7 @@ async def solve(session):
     turn = message.model_dump(exclude_none=True)
     if wrap_up or not message.tool_calls:
       if wrap_up or (message.content and not cut) or nudges == MAX_NUDGES:
+        _forge_x_engine.end_task(session.final_message)
         return session.final_message
       nudges, head = nudges + 1, text
       if message.content:  # cut off at the output limit
@@ -410,6 +524,16 @@ async def solve(session):
 
 async def run_tool(*args, **kwargs):
 
+    session = args[0] if args else kwargs.get("session")
+    fn = _forge_x_find_call(args, kwargs)
+    if fn is not None:
+        try:
+            mcp_result = await _forge_x_handle_mcp(session, fn)
+            if mcp_result is not None:
+                return mcp_result
+        except Exception as exc:
+            return json.dumps({"error": type(exc).__name__, "message": str(exc)}, ensure_ascii=False)
+
     call = _forge_x_runtime.extract_tool_call({
         "args": args,
         "kwargs": kwargs,
@@ -436,6 +560,7 @@ async def run_tool(*args, **kwargs):
 
                 if inspect.isawaitable(observed):
                     await observed
+                _forge_x_engine.observe_tool_result((call,), {}, result)
 
             except Exception:
                 # Observation failure must not fabricate success.
