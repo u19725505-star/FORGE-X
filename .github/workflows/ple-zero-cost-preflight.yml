@@ -110,17 +110,11 @@ jobs:
         run: |
           set -euo pipefail
           test -f submission/submission.yaml
-          python - <<'PY'
-          from pathlib import Path
-          import yaml
-
-          path = Path("submission/submission.yaml")
-          data = yaml.safe_load(path.read_text(encoding="utf-8"))
-          model = str(data.get("model_api", ""))
-          if not model.startswith("google-cloud/"):
-              raise SystemExit("Submission model_api is not a google-cloud model.")
-          print(f"PASS: submission metadata declares an eligible model family ({model.split('/')[0]}).")
-          PY
+          if ! grep -Eq '^model_api:[[:space:]]*["\x27]?google-cloud/' submission/submission.yaml; then
+            echo "::error::Submission model_api is not a google-cloud model."
+            exit 1
+          fi
+          echo "PASS: submission metadata declares the google-cloud model family."
 
       - name: Final status
         if: always()
