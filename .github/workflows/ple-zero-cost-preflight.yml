@@ -1,0 +1,137 @@
+name: PLE Zero-Cost Evaluation Preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ple-zero-cost-preflight
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    name: Verify free prerequisites (no model calls)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      VERTEXAI_PROJECT: ${{ secrets.VERTEXAI_PROJECT }}
+      MODEL_PROXY_URL: ${{ secrets.MODEL_PROXY_URL }}
+      MODEL_PROXY_KEY: ${{ secrets.MODEL_PROXY_KEY }}
+      GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+    steps:
+      - name: Check out FORGE-X
+        uses: actions/checkout@v4
+
+      - name: Check Docker runtime supplied by GitHub
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker version
+          docker info >/dev/null
+          echo "PASS: Docker daemon is available on this GitHub-hosted runner."
+
+      - name: Verify Hugging Face gated dataset access
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${HF_TOKEN:-}" ]; then
+            echo "::error::HF_TOKEN is not configured in GitHub Actions secrets."
+            exit 1
+          fi
+          python - <<'PY'
+          import os
+          import urllib.error
+          import urllib.request
+
+          url = "https://huggingface.co/api/datasets/google/physical-engineerings-last-exam"
+          request = urllib.request.Request(
+              url,
+              headers={"Authorization": f"Bearer {os.environ['HF_TOKEN']}"},
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  if response.status != 200:
+                      raise SystemExit(f"Dataset metadata request returned HTTP {response.status}")
+                  print("PASS: Hugging Face accepted the token for the PLE dataset metadata endpoint.")
+          except urllib.error.HTTPError as error:
+              if error.code in (401, 403, 404):
+                  raise SystemExit(
+                      f"PLE dataset access was not confirmed (HTTP {error.code}); "
+                      "verify that the Hugging Face account accepted the dataset terms "
+                      "and that HF_TOKEN is a read token from that account."
+                  )
+              raise SystemExit(f"Hugging Face request failed with HTTP {error.code}.")
+          except Exception as error:
+              raise SystemExit(f"Hugging Face connectivity check failed: {type(error).__name__}.")
+          PY
+
+      - name: Report Google model-proxy prerequisites without contacting Google
+        shell: bash
+        run: |
+          set -euo pipefail
+          has_project=false
+          has_proxy_url=false
+          has_proxy_key=false
+          has_service_account=false
+          has_wif=false
+          [ -n "${VERTEXAI_PROJECT:-}" ] && has_project=true
+          [ -n "${MODEL_PROXY_URL:-}" ] && has_proxy_url=true
+          [ -n "${MODEL_PROXY_KEY:-}" ] && has_proxy_key=true
+          [ -n "${GCP_SA_KEY:-}" ] && has_service_account=true
+          if [ -n "${GCP_WORKLOAD_IDENTITY_PROVIDER:-}" ] && [ -n "${GCP_SERVICE_ACCOUNT:-}" ]; then
+            has_wif=true
+          fi
+          {
+            echo "## PLE evaluation preflight"
+            echo ""
+            echo "| Prerequisite | Configured |"
+            echo "|---|---:|"
+            echo "| VERTEXAI_PROJECT | ${has_project} |"
+            echo "| MODEL_PROXY_URL | ${has_proxy_url} |"
+            echo "| MODEL_PROXY_KEY | ${has_proxy_key} |"
+            echo "| GCP_SA_KEY (service-account JSON) | ${has_service_account} |"
+            echo "| Workload Identity Federation pair | ${has_wif} |"
+            echo ""
+            echo "**No Google Cloud authentication, model request, judge request, or PLE task was started.**"
+            echo ""
+            echo "The official PLE local runner requires a working Google model proxy for google-cloud models. "
+            echo "Creating or using that proxy may incur Vertex AI charges. This workflow deliberately does not start it."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "PASS: credential-presence checks completed without printing secret values."
+
+      - name: Confirm submission metadata only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f submission/submission.yaml
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          path = Path("submission/submission.yaml")
+          data = yaml.safe_load(path.read_text(encoding="utf-8"))
+          model = str(data.get("model_api", ""))
+          if not model.startswith("google-cloud/"):
+              raise SystemExit("Submission model_api is not a google-cloud model.")
+          print(f"PASS: submission metadata declares an eligible model family ({model.split('/')[0]}).")
+          PY
+
+      - name: Final status
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo ""
+            echo "## Scope and limitations"
+            echo ""
+            echo "- This is a zero-cost preflight only; it does not run eval/run.py."
+            echo "- It does not download the 29-task dataset or build task-world images."
+            echo "- It does not call Vertex AI, the model proxy, or a judge."
+            echo "- A genuine model-scored dev-set evaluation is blocked until a no-cost authorized model and judge endpoint is available, or a separately approved budget is provided."
+          } >> "$GITHUB_STEP_SUMMARY"
