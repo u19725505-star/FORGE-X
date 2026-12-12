@@ -78,20 +78,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f submission/submission.yaml
-          test -f submission/serve.py
-          test -f submission/forge_x_runtime.py
+          test -f submission.yaml
+          test -f serve.py
+          test -f forge_x_runtime.py
           test -f submission/forge_x_agent.py
-          test -f submission/forge_x_engine.py
+          test -f forge_x_engine.py
           test -f submission/tests/test_engine.py
           test -f submission/tests/test_mcp.py
-          python -m compileall -q submission
-          uv run --project official-ple --with openai==3.26.1 --with websockets==15.0.1 env PYTHONPATH=submission FORGE_X_STATE_DIR=/tmp/forge-x-engine-tests python -m unittest discover -s submission/tests -v
+          python -m compileall -q serve.py forge_x_runtime.py forge_x_engine.py taskbridge.py submission
+          uv run --project official-ple --with openai==3.26.1 --with websockets==15.0.1 env PYTHONPATH=.:submission FORGE_X_STATE_DIR=/tmp/forge-x-engine-tests python -m unittest discover -s submission/tests -v
           python - <<'PY'
           import ast
           from pathlib import Path
 
-          tree = ast.parse(Path("submission/serve.py").read_text(encoding="utf-8"))
+          tree = ast.parse(Path("serve.py").read_text(encoding="utf-8"))
           wrapper_lines = [
               node.lineno for node in tree.body
               if isinstance(node, ast.AsyncFunctionDef) and node.name == "run_tool"
@@ -123,7 +123,7 @@ jobs:
           MODEL_NAME: google-cloud/gemini-3.8-flash
           # The smoke test exercises deterministic local tools only; no model request is made.
           OPENAI_API_KEY: forge-x-ci-no-network-call
-          PYTHONPATH: submission
+          PYTHONPATH: .:submission
           FORGE_X_STATE_DIR: /tmp/forge-x-smoke-state
         run: |
           set -euo pipefail
@@ -163,7 +163,7 @@ jobs:
         env:
           MODEL_NAME: google-cloud/gemini-3.8-flash
           OPENAI_API_KEY: forge-x-ci-no-network-call
-          PYTHONPATH: submission
+          PYTHONPATH: .:submission
           FORGE_X_STATE_DIR: /tmp/forge-x-loop-state
         run: |
           set -euo pipefail
@@ -268,7 +268,7 @@ jobs:
       - name: Cross-discipline engineering regression suite
         shell: bash
         env:
-          PYTHONPATH: submission
+          PYTHONPATH: .:submission
           FORGE_X_STATE_DIR: /tmp/forge-x-regression-state
         run: |
           set -euo pipefail
@@ -336,22 +336,22 @@ jobs:
         working-directory: official-ple
         run: |
           set -euo pipefail
-          uv run --project . python -m kit validate ../submission
+          uv run --project . python -m kit validate ..
 
       - name: Build submission with official PLE kit
         shell: bash
         working-directory: official-ple
         run: |
           set -euo pipefail
-          uv run --project . python -m kit build ../submission
+          uv run --project . python -m kit build ..
 
       - name: Validate official artifacts when present
         shell: bash
         working-directory: official-ple
         run: |
           set -euo pipefail
-          if [ -d ../submission/artifacts ] && [ -n "$(find ../submission/artifacts -type f -print -quit)" ]; then
-            uv run --project . python -m kit artifacts ../submission
+          if [ -d ../artifacts ] && [ -n "$(find ../artifacts -type f -print -quit)" ]; then
+            uv run --project . python -m kit artifacts ..
           else
             echo "SKIPPED: No evaluator-produced artifacts directory is available."
             echo "Artifact validation requires actual evaluator-produced artifacts."
@@ -371,7 +371,8 @@ jobs:
           - Official kit submission validation: attempted
           - Official kit build: attempted
           - Full model/smoke/MCP run: not claimed; requires configured model-proxy credentials
-          - Submission: `submission/`
+          - Submission package: repository root (`.`)
+          - Test support: `submission/`
 
           Passing validation/build does not establish hidden-task performance or leaderboard readiness.
           SUMMARY
