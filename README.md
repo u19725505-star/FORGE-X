@@ -24,7 +24,7 @@ The repository entry needs `submission.yaml`, `serve.py`, `harness.py`, the requ
 
 The documented local proxy for `google-cloud/*` models uses the participant's Google Cloud project and can incur charges. **Do not start it** under the $0 budget constraint. Do not use a Kaggle-hosted open-weight model or personal API key to create purported submission artifacts unless the organizers explicitly confirm in writing that this is permitted under the current competition rules.
 
-Current blocker: we have not established a no-cost, authorized way to call the sponsored model during local development. Ask the organizers whether a participant-accessible development endpoint or credits are available, and whether any special artifact-generation exception applies. Until that is resolved, do not launch the dev task or claim an artifact score.
+Current blocker: we have not established a no-cost, authorized way to call the sponsored model during local development. No participant-accessible, authorized no-cost development endpoint has been established in this repository. Do not assume the official evaluator's injected credentials are available to GitHub Actions, do not request or use a paid proxy under the $0 budget constraint, and do not launch the dev task or claim an artifact score until an authorized no-cost route is actually available.
 
 Keep all credentials outside the repository. Do not commit artifacts until they have actually been exported by the official workflow and reviewed. Do not invent scores, ablations, model comparisons, or failure categories.
 
