@@ -2,7 +2,7 @@ name: Foundation and PLE harness validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, ple/official-harness-integration]
   pull_request:
   workflow_dispatch:
 
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: forge-x-validation-${{ github.head_ref || github.ref }}
+  group: forge-x-validation-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
