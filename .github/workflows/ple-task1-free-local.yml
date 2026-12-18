@@ -157,3 +157,5 @@ jobs:
           path: task1-evidence/
           if-no-files-found: warn
           retention-days: 30
+
+# Trigger a single Task 1 Qwen3-VL 4B run via the branch-specific push event.
