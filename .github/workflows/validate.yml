@@ -1,8 +1,8 @@
-name: Foundation validation
+name: Foundation and PLE harness validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, ple/official-harness-integration]
   pull_request:
   workflow_dispatch:
 
@@ -12,15 +12,57 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      - name: Set up Node.js for Pi harness
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+
+      - name: Install locked Pi dependencies
+        run: npm ci --no-fund --no-audit
+
+      - name: Verify Pi CLI
+        run: ./node_modules/.bin/pi --version
+
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
-      - name: Install project
+
+      - name: Install project and test dependencies
         run: python -m pip install -e ".[dev]"
-      - name: Run tests
+
+      - name: Run project tests
         run: python -m pytest
-      - name: Compile source
-        run: python -m compileall -q src
+
+      - name: Compile Python sources
+        run: python -m compileall -q src harness.py serve.py taskbridge.py
+
+      - name: Reproduce submission Python install
+        run: |
+          uv venv --python 3.12 /tmp/forge-x-venv
+          uv pip install --python /tmp/forge-x-venv/bin/python -r requirements.txt
+          /tmp/forge-x-venv/bin/python -c "import websockets, harness, taskbridge; print('submission Python imports: PASS')"
+
+      - name: Validate competition submission declaration
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          config = yaml.safe_load(Path("submission.yaml").read_text())
+          required = {"name", "model_api", "install", "serve"}
+          missing = required - config.keys()
+          assert not missing, f"submission.yaml missing keys: {sorted(missing)}"
+          assert config["name"] == "forge-x"
+          assert config["model_api"] == "google-cloud/claude-opus-5-5"
+          assert "{src}/requirements.txt" in config["install"]
+          assert "{src}/serve.py" in config["serve"]
+          assert Path("package.json").is_file()
+          assert Path("package-lock.json").is_file()
+          print("submission.yaml structure and required files: PASS")
+          PY
