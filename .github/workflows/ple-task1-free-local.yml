@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: forge-x-ple-task1-free-local
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   task1:
