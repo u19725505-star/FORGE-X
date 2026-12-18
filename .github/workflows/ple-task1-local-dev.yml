@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Fx 'model_api: google-cloud/llama-4-maverick' submission.yaml
+          grep -Fx 'model_api: google-cloud/claude-opus-5-5' submission.yaml
           if grep -Eq 'ollama|qwen3|openai-compatible' submission.yaml; then
             echo "::error::A local-development model is not valid for the official submission."
             exit 1
@@ -70,7 +70,7 @@ jobs:
       - name: Install official PLE kit dependencies
         run: uv sync --project .ple-kit
 
-      - name: Run Task 1 only with the declared Llama 4 Maverick model
+      - name: Run Task 1 only with the declared Claude Opus 5.5 model
         working-directory: .ple-kit
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -104,7 +104,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: forge-x-task1-llama4-maverick
+          name: forge-x-task1-claude-opus-5-5
           path: task1-output/
           if-no-files-found: warn
           retention-days: 30
