@@ -96,6 +96,22 @@ jobs:
           curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y caddy
+          # The Debian package may start its systemd service automatically.
+          # Stop and mask it before launching our isolated authenticated instance,
+          # otherwise the service already owns Caddy's default admin port 2019.
+          sudo systemctl stop caddy.service || true
+          sudo systemctl disable caddy.service || true
+          sudo systemctl mask caddy.service || true
+          sudo pkill -x caddy || true
+          for i in $(seq 1 15); do
+            if ! sudo ss -ltnp | grep -q ':2019 '; then break; fi
+            sleep 1
+          done
+          if sudo ss -ltnp | grep -q ':2019 '; then
+            echo "::error::Caddy admin port 2019 remains occupied after stopping packaged service."
+            sudo ss -ltnp | grep ':2019 ' || true
+            exit 1
+          fi
           cat >"$GITHUB_WORKSPACE/.github/ple-task1.Caddyfile" <<'CADDY'
           {$GATE_ADDRESS::8090} {
             @model {
