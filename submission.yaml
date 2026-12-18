@@ -1,10 +1,8 @@
-# Intentionally unconfigured.
-# Do not submit this file to the official evaluator until the official PLE
-# submission schema and a user-selected model/agent route have been verified.
-benchmark: PLE
-model: null
-agent: null
-evaluation:
-  mode: official
-  task_id: data-hall-device-takeoff
-  enabled: false
+# PLE submission entry; no credentials belong in this file.
+name: forge-x
+model_api: google-cloud/claude-opus-5-5
+install: >-
+  npm ci --prefix {src} --no-fund --no-audit
+  && uv venv --python 3.12 /opt/harness/venv
+  && uv pip install --python /opt/harness/venv/bin/python -r {src}/requirements.txt
+serve: /opt/harness/venv/bin/python {src}/serve.py
