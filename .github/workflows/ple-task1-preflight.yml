@@ -3,7 +3,6 @@ name: PLE Task 1 resource preflight
 on:
   push:
     branches: [ple/official-harness-integration]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,23 +16,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ple/official-harness-integration
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: Install Hugging Face client
         run: python -m pip install --upgrade huggingface_hub
 
-      - name: Inspect Task 1 metadata and runner capacity
+      - name: Inspect Task 1 metadata and enforce runner capacity
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python - <<'PY'
-          import os, shutil, subprocess, sys
+          import os
+          import shutil
+          import subprocess
+          import tomllib
+          from pathlib import Path
           from huggingface_hub import HfApi, hf_hub_download
 
           task_id = "data-hall-device-takeoff"
@@ -44,23 +47,81 @@ jobs:
 
           api = HfApi(token=token)
           files = api.list_repo_files(repo_id=repo_id, repo_type="dataset")
-          matches = [p for p in files if task_id in p and p.rsplit("/", 1)[-1] == "task.toml"]
+          matches = [
+              p for p in files
+              if task_id in p and p.rsplit("/", 1)[-1] == "task.toml"
+          ]
           if len(matches) != 1:
               print("Task metadata candidates:", matches)
-              raise SystemExit(f"Could not identify exactly one task.toml for {task_id}.")
+              raise SystemExit(f"Expected exactly one task.toml for {task_id}.")
 
-          path = hf_hub_download(repo_id=repo_id, filename=matches[0],
-                                 repo_type="dataset", token=token)
+          path = hf_hub_download(
+              repo_id=repo_id, filename=matches[0],
+              repo_type="dataset", token=token
+          )
+          raw = Path(path).read_text(encoding="utf-8")
+          task = tomllib.loads(raw)
           print("=== Task metadata path ===")
           print(matches[0])
           print("=== task.toml ===")
-          print(open(path, encoding="utf-8").read())
+          print(raw)
 
-          print("=== GitHub runner capacity ===")
-          print(subprocess.check_output(["nproc"], text=True).strip(), "CPUs")
-          print(open("/proc/meminfo", encoding="utf-8").read().splitlines()[0])
-          print("Free disk bytes:", shutil.disk_usage(".").free)
-          print("Docker:")
+          assert task["task"]["name"] == "ple/data-hall-device-takeoff"
+          assert task["artifacts"] == [
+              "/filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip"
+          ], "Task 1 deliverable path changed; review before execution."
+
+          agent_seconds = int(task["agent"]["timeout_sec"])
+          task_cpus = int(task["environment"]["cpus"])
+          task_memory_mb = int(task["environment"]["memory_mb"])
+          verifier_seconds = int(task["verifier"]["timeout_sec"])
+          verifier_cpus = int(task["verifier"]["environment"]["cpus"])
+          verifier_memory_mb = int(task["verifier"]["environment"]["memory_mb"])
+
+          cpu_count = os.cpu_count() or 0
+          mem_total_kb = next(
+              int(line.split()[1])
+              for line in Path("/proc/meminfo").read_text().splitlines()
+              if line.startswith("MemTotal:")
+          )
+          runner_memory_mb = mem_total_kb // 1024
+          free_disk = shutil.disk_usage(".").free
+
+          # The task environment runs alongside the 4 GiB serve container and
+          # 256 MiB egress sidecar; retain 1 GiB for the runner OS and Docker.
+          required_memory_mb = task_memory_mb + 4096 + 256 + 1024
+          required_disk_bytes = 10 * 1024**3
+
+          print("=== Capacity gate ===")
+          print(f"Runner CPUs: {cpu_count}; task environment CPUs: {task_cpus}")
+          print(
+              f"Runner RAM: {runner_memory_mb} MiB; estimated minimum: "
+              f"{required_memory_mb} MiB"
+          )
+          print(f"Free disk: {free_disk} bytes; minimum: {required_disk_bytes}")
+          print(
+              f"Agent timeout: {agent_seconds}s; verifier timeout: "
+              f"{verifier_seconds}s"
+          )
+          print(
+              f"Verifier allocation: {verifier_cpus} CPUs / "
+              f"{verifier_memory_mb} MiB"
+          )
+
+          if cpu_count < task_cpus:
+              raise SystemExit("BLOCKED: runner CPU count is below task allocation.")
+          if runner_memory_mb < required_memory_mb:
+              raise SystemExit("BLOCKED: runner RAM is below task + serve overhead.")
+          if free_disk < required_disk_bytes:
+              raise SystemExit("BLOCKED: less than 10 GiB free disk.")
+          if task_cpus != 4 or task_memory_mb != 8192:
+              raise SystemExit("REVIEW REQUIRED: Task 1 resource profile changed.")
+          if verifier_cpus != 4 or verifier_memory_mb != 8192:
+              raise SystemExit("REVIEW REQUIRED: Task 1 verifier resource profile changed.")
+          if agent_seconds != 21600 or verifier_seconds != 4800:
+              raise SystemExit("REVIEW REQUIRED: Task 1 timeout profile changed.")
+
           subprocess.run(["docker", "version"], check=True)
+          print("CAPACITY GATE PASSED.")
           print("PREFLIGHT ONLY: no task was launched and no model was called.")
           PY
