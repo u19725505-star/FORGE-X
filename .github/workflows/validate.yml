@@ -12,9 +12,9 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up Node.js for Pi harness
         uses: actions/setup-node@v4
@@ -28,7 +28,7 @@ jobs:
       - name: Verify Pi CLI
         run: ./node_modules/.bin/pi --version
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -71,3 +71,18 @@ jobs:
           assert Path("package-lock.json").is_file()
           print("submission.yaml structure and required files: PASS")
           PY
+
+      - name: Check out official PLE kit at a pinned revision
+        uses: actions/checkout@v5
+        with:
+          repository: google-research/ple
+          ref: 5cf736f8b6e6f28eea71cae52de0c3bedaa88fa2
+          path: .ple-kit
+
+      - name: Validate submission with official PLE kit
+        working-directory: .ple-kit
+        run: uv run --no-project --with pyyaml python -m kit validate "$GITHUB_WORKSPACE"
+
+      - name: Build submission with official PLE kit (no model calls)
+        working-directory: .ple-kit
+        run: uv run --no-project --with pyyaml python -m kit build "$GITHUB_WORKSPACE" --work /tmp/forge-x-ple-build --rebuild
