@@ -1,0 +1,110 @@
+name: PLE Task 1 local proxy evaluation (paid; not hosted sponsorship)
+
+on:
+  # Manual only; never launch an evaluation from a repository push.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-x-ple-task1-local
+  cancel-in-progress: false
+
+jobs:
+  task1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out FORGE-X submission
+        uses: actions/checkout@v5
+        with:
+          ref: ple/task1-local-dev
+
+      - name: Verify official submission model
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fx 'model_api: google-cloud/gemini-4-neon' submission.yaml
+          if grep -Eq 'ollama|qwen3|openai-compatible' submission.yaml; then
+            echo "::error::A local-development model is not valid for the official submission."
+            exit 1
+          fi
+
+      - name: Require explicit paid model-proxy authorization (not Google hosted sponsorship)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MODEL_PROXY_URL: ${{ secrets.MODEL_PROXY_URL }}
+          MODEL_PROXY_KEY: ${{ secrets.MODEL_PROXY_KEY }}
+          ALLOW_PAID_MODEL_PROXY: ${{ vars.ALLOW_PAID_MODEL_PROXY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN is missing."; exit 1; }
+          test -n "${MODEL_PROXY_URL:-}" || { echo "::error::MODEL_PROXY_URL is missing."; exit 1; }
+          if [ "${ALLOW_PAID_MODEL_PROXY:-}" != "true" ]; then
+            echo "::error::Blocked: ALLOW_PAID_MODEL_PROXY must be explicitly set to true before any proxy call. No task was launched."
+            exit 1
+          fi
+          test -n "${MODEL_PROXY_URL:-}" || { echo "::error::MODEL_PROXY_URL is missing."; exit 1; }
+          test -n "${MODEL_PROXY_KEY:-}" || { echo "::error::MODEL_PROXY_KEY is missing."; exit 1; }
+          echo "Credentials and explicit proxy-cost authorization are present."
+          echo "This local GitHub Actions route uses a separately configured model proxy and is not the Google-sponsored hosted-evaluation route."
+          echo "Do not start this workflow under the $0 constraint; it remains blocked unless paid proxy use is explicitly authorized."
+
+      - name: Set up Python and uv
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Check out the pinned official PLE kit
+        uses: actions/checkout@v5
+        with:
+          repository: google-research/ple
+          ref: 5cf736f8b6e6f28eea71cae52de0c3bedaa88fa2
+          path: .ple-kit
+
+      - name: Install official PLE kit dependencies
+        run: uv sync --project .ple-kit
+
+      - name: Run Task 1 only through the configured Gemini 4 Neon proxy
+        working-directory: .ple-kit
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MODEL_PROXY_URL: ${{ secrets.MODEL_PROXY_URL }}
+          MODEL_PROXY_KEY: ${{ secrets.MODEL_PROXY_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat >/tmp/ple-official.env <<EOF
+          HF_TOKEN=${HF_TOKEN}
+          MODEL_PROXY_URL=${MODEL_PROXY_URL}
+          MODEL_PROXY_KEY=${MODEL_PROXY_KEY}
+          EOF
+          uv run --project . python eval/run.py "$GITHUB_WORKSPACE" \
+            --tasks data-hall-device-takeoff \
+            --trials 1 \
+            --attempts 2 \
+            --env-file /tmp/ple-official.env
+
+      - name: Collect official Task 1 artifacts
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p task1-output
+          if [ -d artifacts ]; then cp -a artifacts task1-output/; fi
+          if [ -d .ple-kit ]; then
+            find .ple-kit -maxdepth 3 -type d -name '*run*' -print
+          fi
+
+      - name: Upload Task 1 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-x-task1-gemini-4-neon-local-proxy
+          path: task1-output/
+          if-no-files-found: warn
+          retention-days: 30
