@@ -66,11 +66,15 @@ jobs:
           missing = required - config.keys()
           assert not missing, f"submission.yaml missing keys: {sorted(missing)}"
           assert config["name"] == "forge-x"
-          assert config["model_api"] == "google-cloud/claude-opus-5-5"
+          expected_model = "google-cloud/gemini-4-neon"
+          assert config["model_api"] == expected_model, (
+              f"Expected sponsored model {expected_model}, got {config['model_api']}"
+          )
           assert "{src}/requirements.txt" in config["install"]
           assert "{src}/serve.py" in config["serve"]
           assert Path("package.json").is_file()
           assert Path("package-lock.json").is_file()
+          print(f"submission.yaml model selection: {expected_model}: PASS")
           print("submission.yaml structure and required files: PASS")
           PY
 
