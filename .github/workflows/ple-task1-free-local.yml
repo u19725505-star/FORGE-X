@@ -1,4 +1,5 @@
 name: PLE Task 1 free local-model pilot
+# One-task, one-trial, no-paid-endpoint experiment.
 
 on:
   push:
