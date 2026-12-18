@@ -1,0 +1,64 @@
+name: PLE Task 1 resource preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ple-task1-preflight
+  cancel-in-progress: false
+
+jobs:
+  inspect-task:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ple/official-harness-integration
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Hugging Face client
+        run: python -m pip install --upgrade huggingface_hub
+
+      - name: Inspect Task 1 metadata and runner capacity
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'PY'
+          import os, shutil, subprocess, sys
+          from huggingface_hub import HfApi, hf_hub_download
+
+          task_id = "data-hall-device-takeoff"
+          repo_id = "google/physical-engineerings-last-exam"
+          token = os.environ.get("HF_TOKEN")
+          if not token:
+              raise SystemExit("BLOCKED: configure the HF_TOKEN repository secret.")
+
+          api = HfApi(token=token)
+          files = api.list_repo_files(repo_id=repo_id, repo_type="dataset")
+          matches = [p for p in files if task_id in p and p.rsplit("/", 1)[-1] == "task.toml"]
+          if len(matches) != 1:
+              print("Task metadata candidates:", matches)
+              raise SystemExit(f"Could not identify exactly one task.toml for {task_id}.")
+
+          path = hf_hub_download(repo_id=repo_id, filename=matches[0],
+                                 repo_type="dataset", token=token)
+          print("=== Task metadata path ===")
+          print(matches[0])
+          print("=== task.toml ===")
+          print(open(path, encoding="utf-8").read())
+
+          print("=== GitHub runner capacity ===")
+          print(subprocess.check_output(["nproc"], text=True).strip(), "CPUs")
+          print(open("/proc/meminfo", encoding="utf-8").read().splitlines()[0])
+          print("Free disk bytes:", shutil.disk_usage(".").free)
+          print("Docker:")
+          subprocess.run(["docker", "version"], check=True)
+          print("PREFLIGHT ONLY: no task was launched and no model was called.")
+          PY
