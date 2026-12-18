@@ -1,15 +1,17 @@
 name: PLE Task 1 official-model dev evaluation
 
 on:
-  # Manual only: never launch a model run from a repository push.
+  push:
+    branches:
+      - ple/task1-local-dev
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: forge-x-ple-task1-official
-  cancel-in-progress: false
+  group: forge-x-ple-task1-local-dev
+  cancel-in-progress: true
 
 jobs:
   task1:
@@ -36,13 +38,19 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           MODEL_PROXY_URL: ${{ secrets.MODEL_PROXY_URL }}
           MODEL_PROXY_KEY: ${{ secrets.MODEL_PROXY_KEY }}
+          ALLOW_PAID_MODEL_PROXY: ${{ vars.ALLOW_PAID_MODEL_PROXY }}
         shell: bash
         run: |
           set -euo pipefail
           test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN is missing."; exit 1; }
           test -n "${MODEL_PROXY_URL:-}" || { echo "::error::MODEL_PROXY_URL is missing."; exit 1; }
+          if [ "${ALLOW_PAID_MODEL_PROXY:-}" != "true" ]; then
+            echo "::error::Blocked: ALLOW_PAID_MODEL_PROXY must be explicitly set to true before any proxy call. No task was launched."
+            exit 1
+          fi
+          test -n "${MODEL_PROXY_URL:-}" || { echo "::error::MODEL_PROXY_URL is missing."; exit 1; }
           test -n "${MODEL_PROXY_KEY:-}" || { echo "::error::MODEL_PROXY_KEY is missing."; exit 1; }
-          echo "Credentials are present. This run will contact the configured model proxy."
+          echo "Credentials and explicit proxy-cost authorization are present."
           echo "The official PLE docs state that a self-managed Vertex AI proxy is billed to its Google Cloud project."
           echo "Do not start this workflow unless the proxy is authorized and its cost is accepted."
 
