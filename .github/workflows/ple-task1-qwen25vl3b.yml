@@ -1,3 +1,4 @@
+# Runs only from the dedicated pilot branch; never from the PR validation branch.
 name: PLE Task 1 zero-cost Qwen2.5-VL 3B pilot
 
 on:
