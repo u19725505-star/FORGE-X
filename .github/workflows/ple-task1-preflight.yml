@@ -26,17 +26,17 @@ jobs:
 
       - name: Audit model endpoint configuration (presence only; no model calls)
         env:
-          MODEL_PROXY_URL_SECRET: ${{ secrets.MODEL_PROXY_URL }}
-          MODEL_PROXY_KEY_SECRET: ${{ secrets.MODEL_PROXY_KEY }}
-          MODEL_BASE_URL_SECRET: ${{ secrets.MODEL_BASE_URL }}
-          MODEL_API_KEY_SECRET: ${{ secrets.MODEL_API_KEY }}
-          ANTHROPIC_BASE_URL_SECRET: ${{ secrets.ANTHROPIC_BASE_URL }}
-          ANTHROPIC_API_KEY_SECRET: ${{ secrets.ANTHROPIC_API_KEY }}
-          GEMINI_BASE_URL_SECRET: ${{ secrets.GOOGLE_GEMINI_BASE_URL }}
-          GEMINI_API_KEY_SECRET: ${{ secrets.GEMINI_API_KEY }}
-          OPENAI_API_KEY_SECRET: ${{ secrets.OPENAI_API_KEY }}
-          JUDGE_BASE_URL_SECRET: ${{ secrets.JUDGE_BASE_URL }}
-          JUDGE_API_KEY_SECRET: ${{ secrets.JUDGE_API_KEY }}
+          MODEL_PROXY_URL_SECRET: ${{ secrets.MODEL_PROXY_URL || vars.MODEL_PROXY_URL }}
+          MODEL_PROXY_KEY_SECRET: ${{ secrets.MODEL_PROXY_KEY || vars.MODEL_PROXY_KEY }}
+          MODEL_BASE_URL_SECRET: ${{ secrets.MODEL_BASE_URL || vars.MODEL_BASE_URL }}
+          MODEL_API_KEY_SECRET: ${{ secrets.MODEL_API_KEY || vars.MODEL_API_KEY }}
+          ANTHROPIC_BASE_URL_SECRET: ${{ secrets.ANTHROPIC_BASE_URL || vars.ANTHROPIC_BASE_URL }}
+          ANTHROPIC_API_KEY_SECRET: ${{ secrets.ANTHROPIC_API_KEY || vars.ANTHROPIC_API_KEY }}
+          GEMINI_BASE_URL_SECRET: ${{ secrets.GOOGLE_GEMINI_BASE_URL || vars.GOOGLE_GEMINI_BASE_URL }}
+          GEMINI_API_KEY_SECRET: ${{ secrets.GEMINI_API_KEY || vars.GEMINI_API_KEY }}
+          OPENAI_API_KEY_SECRET: ${{ secrets.OPENAI_API_KEY || vars.OPENAI_API_KEY }}
+          JUDGE_BASE_URL_SECRET: ${{ secrets.JUDGE_BASE_URL || vars.JUDGE_BASE_URL }}
+          JUDGE_API_KEY_SECRET: ${{ secrets.JUDGE_API_KEY || vars.JUDGE_API_KEY }}
         run: |
           python - <<'PY'
           import os
@@ -73,6 +73,16 @@ jobs:
                            ("GOOGLE_GEMINI_BASE_URL", "GEMINI_API_KEY"))
           )
           print("MODEL_ACCESS_CANDIDATE:", "YES" if proxy_ready or direct_ready else "NO")
+          summary = ["## Model endpoint configuration audit", "", "| Setting | Status |", "|---|---|"]
+          for name, present in configured.items():
+              summary.append(f"| {name} | {'configured' if present else 'not configured'} |")
+          for name in ("MODEL_PROXY_URL", "MODEL_BASE_URL", "ANTHROPIC_BASE_URL", "GOOGLE_GEMINI_BASE_URL", "JUDGE_BASE_URL"):
+              value = os.environ.get(names[name], "").strip()
+              if value:
+                  summary.append(f"| {name} host | {urlparse(value).hostname or 'unparseable-host'} |")
+          summary += ["", f"**Model access candidate:** {'YES' if proxy_ready or direct_ready else 'NO'}", "", "No endpoint was contacted; no model tokens were consumed."]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("\\n".join(summary) + "\\n")
           print("No endpoint was contacted; no model tokens were consumed.")
           PY
 
