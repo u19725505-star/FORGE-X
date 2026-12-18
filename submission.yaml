@@ -1,6 +1,6 @@
 # PLE submission entry; no credentials belong in this file.
 name: forge-x
-model_api: google-cloud/llama-4-maverick
+model_api: google-cloud/claude-opus-5-5
 install: >-
   npm ci --prefix {src} --no-fund --no-audit
   && uv venv --python 3.12 /opt/harness/venv
