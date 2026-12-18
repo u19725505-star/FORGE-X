@@ -79,10 +79,13 @@ jobs:
           ref: 5cf736f8b6e6f28eea71cae52de0c3bedaa88fa2
           path: .ple-kit
 
+      - name: Install official PLE kit dependencies
+        run: uv sync --project .ple-kit
+
       - name: Validate submission with official PLE kit
         working-directory: .ple-kit
-        run: uv run --no-project --with pyyaml python -m kit validate "$GITHUB_WORKSPACE"
+        run: uv run --project . python -m kit validate "$GITHUB_WORKSPACE"
 
       - name: Build submission with official PLE kit (no model calls)
         working-directory: .ple-kit
-        run: uv run --no-project --with pyyaml python -m kit build "$GITHUB_WORKSPACE" --work /tmp/forge-x-ple-build --rebuild
+        run: uv run --project . python -m kit build "$GITHUB_WORKSPACE" --work /tmp/forge-x-ple-build --rebuild
