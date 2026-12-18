@@ -1,8 +1,6 @@
 name: Foundation and PLE harness validation
 
 on:
-  push:
-    branches: [main, ple/official-harness-integration]
   pull_request:
   workflow_dispatch:
 
