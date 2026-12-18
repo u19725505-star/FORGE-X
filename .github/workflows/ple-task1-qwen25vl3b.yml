@@ -1,0 +1,282 @@
+name: PLE Task 1 zero-cost Qwen2.5-VL 3B pilot
+
+on:
+  push:
+    branches:
+      - ple/task1-qwen25vl3b
+    paths:
+      - .github/workflows/ple-task1-qwen25vl3b.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: forge-x-ple-task1-qwen25vl3b
+  cancel-in-progress: false
+
+jobs:
+  task1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out the single-task pilot branch
+        uses: actions/checkout@v5
+        with:
+          ref: ple/task1-qwen25vl3b
+          fetch-depth: 0
+
+      - name: Preflight free runner and gated dataset access
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN secret missing; stopping before task execution."; exit 1; }
+          echo "Runner resources:"
+          nproc
+          free -h
+          df -h /
+          docker version
+          mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+          test "$mem_kb" -ge 14000000 || { echo "::error::Runner RAM is below the Task 1 pilot minimum."; exit 1; }
+          echo "No paid endpoint, cloud proxy, or API key will be used."
+
+      - name: Set up Python and uv
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Check out pinned official PLE kit
+        uses: actions/checkout@v5
+        with:
+          repository: google-research/ple
+          ref: 5cf736f8b6e6f28eea71cae52de0c3bedaa88fa2
+          path: .ple-kit
+
+      - name: Install official kit and Harbor
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --project .ple-kit
+          uv tool install harbor==0.20.0 --with websockets
+
+      - name: Install Ollama and load Qwen2.5-VL 3B
+        shell: bash
+        env:
+          OLLAMA_HOST: 127.0.0.1:11434
+          OLLAMA_NUM_PARALLEL: "1"
+          OLLAMA_MAX_LOADED_MODELS: "1"
+          OLLAMA_NUM_THREADS: "2"
+          OLLAMA_CONTEXT_LENGTH: "32768"
+          OLLAMA_KEEP_ALIVE: "-1"
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          nohup env OLLAMA_HOST="$OLLAMA_HOST" OLLAMA_NUM_PARALLEL="$OLLAMA_NUM_PARALLEL" OLLAMA_MAX_LOADED_MODELS="$OLLAMA_MAX_LOADED_MODELS" OLLAMA_NUM_THREADS="$OLLAMA_NUM_THREADS" OLLAMA_CONTEXT_LENGTH="$OLLAMA_CONTEXT_LENGTH" OLLAMA_KEEP_ALIVE="$OLLAMA_KEEP_ALIVE" ollama serve >/tmp/ollama.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen2.5vl:3b
+          curl -fsS http://127.0.0.1:11434/v1/models | tee /tmp/ollama-models.json
+          grep -q 'qwen2.5vl:3b' /tmp/ollama-models.json
+
+      - name: Install and start the official Caddy authentication gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl gnupg
+          curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+          curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y caddy
+          cat >"$GITHUB_WORKSPACE/.github/ple-task1.Caddyfile" <<'CADDY'
+          {$GATE_ADDRESS::8090} {
+            @model {
+              path /v1/*
+              expression `{env.MODEL_API_KEY} != "" && {header.Authorization} == "Bearer " + {env.MODEL_API_KEY}`
+            }
+            handle @model {
+              reverse_proxy {$MODEL_SERVER:127.0.0.1:11434} {
+                header_up Host {upstream_hostport}
+              }
+            }
+            handle {
+              respond 401
+            }
+          }
+          CADDY
+          MODEL_API_KEY="$(openssl rand -hex 24)"
+          echo "MODEL_API_KEY=$MODEL_API_KEY" >> "$GITHUB_ENV"
+          printf 'MODEL_API_KEY=%s\n' "$MODEL_API_KEY" >/tmp/ple-task1-local.env
+          nohup env MODEL_API_KEY="$MODEL_API_KEY" MODEL_SERVER=127.0.0.1:11434 caddy run --config "$GITHUB_WORKSPACE/.github/ple-task1.Caddyfile" >/tmp/caddy.log 2>&1 &
+          for i in $(seq 1 30); do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8090/v1/models || true)"
+            if [ "$code" = "401" ]; then break; fi
+            sleep 2
+          done
+          test "$code" = "401" || { cat /tmp/caddy.log; echo "::error::Caddy authentication gate did not start."; exit 1; }
+          curl -fsS -H "Authorization: Bearer $MODEL_API_KEY" http://127.0.0.1:8090/v1/models | tee /tmp/gated-models.json
+          grep -q 'qwen2.5vl:3b' /tmp/gated-models.json
+
+      - name: Verify local vision and tool-call endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          body = {
+              "model": "qwen2.5vl:3b",
+              "stream": False,
+              "messages": [{
+                  "role": "user",
+                  "content": "Call the bash tool with command echo PLE_TOOL_CALL_OK. Do not answer in plain text."
+              }],
+              "tools": [{
+                  "type": "function",
+                  "function": {
+                      "name": "bash",
+                      "description": "Run a shell command in the task workspace.",
+                      "parameters": {
+                          "type": "object",
+                          "properties": {"command": {"type": "string"}},
+                          "required": ["command"]
+                      }
+                  }
+              }],
+              "tool_choice": "auto"
+          }
+          request = urllib.request.Request(
+              "http://127.0.0.1:8090/v1/chat/completions",
+              data=json.dumps(body).encode(),
+              headers={
+                  "Authorization": "Bearer " + os.environ["MODEL_API_KEY"],
+                  "Content-Type": "application/json"
+              }
+          )
+          with urllib.request.urlopen(request, timeout=600) as response:
+              result = json.load(response)
+          message = result["choices"][0]["message"]
+          calls = message.get("tool_calls") or []
+          if not calls or calls[0].get("function", {}).get("name") != "bash":
+              raise SystemExit("Qwen2.5-VL 3B did not return the required OpenAI-compatible bash tool call.")
+          print("Qwen2.5-VL 3B vision-capable endpoint and tool-call preflight: PASS")
+          PY
+
+      - name: Run Task 1 only (one trial, one attempt; local model)
+        working-directory: .ple-kit
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$GITHUB_WORKSPACE/submission.yaml" /tmp/submission.stage2.yaml
+          cp "$GITHUB_WORKSPACE/harness.py" /tmp/harness.stage2.py
+          python - <<'PY'
+          from pathlib import Path
+          import os
+
+          root = Path(os.environ["GITHUB_WORKSPACE"])
+          p = root / "submission.yaml"
+          lines = p.read_text().splitlines()
+          out = []
+          replaced = False
+          for line in lines:
+              if line.startswith("model_api:"):
+                  out.append("model_api: openai-compatible/qwen2.5vl:3b")
+                  out.append("model_base_url: https://llm.example.org/v1")
+                  replaced = True
+              elif line.startswith("model_base_url:"):
+                  continue
+              else:
+                  out.append(line)
+          assert replaced, "Could not replace model_api in submission.yaml"
+          p.write_text("\n".join(out) + "\n")
+
+          p = root / "harness.py"
+          s = p.read_text()
+          old = 'UNKNOWN_MODEL = {"input": ["text"], "contextWindow": 128000, "maxTokens": 16384}'
+          new = 'UNKNOWN_MODEL = {"input": ["text", "image"], "contextWindow": 32768, "maxTokens": 8192}'
+          assert old in s, "Expected Pi fallback model capabilities not found"
+          s = s.replace(old, new, 1)
+          assert 'THINKING = "max"' in s, "Expected Pi thinking setting not found"
+          s = s.replace('THINKING = "max"', 'THINKING = "off"', 1)
+          p.write_text(s)
+          PY
+          uv run --project . python eval/run.py "$GITHUB_WORKSPACE" \
+            --tasks data-hall-device-takeoff \
+            --trials 1 \
+            --attempts 1 \
+            --model-base-url http://localhost:8090/v1 \
+            --env-file /tmp/ple-task1-local.env \
+            --no-export
+
+      - name: Restore sponsored Stage 2 config and import the Task 1 artifact
+        if: always()
+        working-directory: .ple-kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ ! -f /tmp/submission.stage2.yaml ] || cp /tmp/submission.stage2.yaml "$GITHUB_WORKSPACE/submission.yaml"
+          [ ! -f /tmp/harness.stage2.py ] || cp /tmp/harness.stage2.py "$GITHUB_WORKSPACE/harness.py"
+          if [ -d "$GITHUB_WORKSPACE/runs" ]; then
+            run_dir="$(find "$GITHUB_WORKSPACE/runs" -mindepth 1 -maxdepth 1 -type d -name 'forge-x-*' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
+            if [ -n "$run_dir" ] && [ -d "$run_dir/artifacts" ]; then
+              uv run --project . python -m kit artifacts "$GITHUB_WORKSPACE" --from "$run_dir"
+              uv run --project . python -m kit artifacts "$GITHUB_WORKSPACE"
+            else
+              echo "No exported Task 1 run artifacts found."
+            fi
+          fi
+
+      - name: Commit the Task 1 artifact (only if kit review passes)
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f artifacts/manifest.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path("artifacts/manifest.json").read_text())
+          task = m.get("tasks", {}).get("data-hall-device-takeoff")
+          assert task, "Task 1 artifact is missing from manifest"
+          assert task.get("ended") == "ok", f"Task 1 did not end successfully: {task.get('ended')}"
+          assert task.get("files"), "Task 1 has no exported deliverable files"
+          print("Task 1 artifact reward:", task.get("reward"))
+          print("Task 1 deliverables:", len(task["files"]))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add artifacts/
+          git commit -m "Export Task 1 Qwen2.5-VL 3B pilot artifacts"
+          git push origin HEAD:ple/task1-qwen25vl3b
+
+      - name: Collect Task 1 evidence and model logs
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          mkdir -p task1-evidence
+          [ ! -d artifacts ] || cp -a artifacts task1-evidence/
+          [ ! -d runs ] || cp -a runs task1-evidence/
+          [ ! -f /tmp/ollama.log ] || cp /tmp/ollama.log task1-evidence/
+          [ ! -f /tmp/caddy.log ] || cp /tmp/caddy.log task1-evidence/
+          git status --short
+
+      - name: Upload Task 1 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-x-task1-qwen2.5vl-3b-local
+          path: task1-evidence/
+          if-no-files-found: warn
+          retention-days: 30
