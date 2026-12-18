@@ -82,7 +82,7 @@ jobs:
                   summary.append(f"| {name} host | {urlparse(value).hostname or 'unparseable-host'} |")
           summary += ["", f"**Model access candidate:** {'YES' if proxy_ready or direct_ready else 'NO'}", "", "No endpoint was contacted; no model tokens were consumed."]
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
-              f.write("\\n".join(summary) + "\\n")
+              f.write("\n".join(summary) + "\n")
           print("No endpoint was contacted; no model tokens were consumed.")
           PY
 
