@@ -1,17 +1,15 @@
 name: PLE Task 1 official-model dev evaluation
 
 on:
-  push:
-    branches:
-      - ple/task1-local-dev
+  # Manual only; never launch an evaluation from a repository push.
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: forge-x-ple-task1-local-dev
-  cancel-in-progress: true
+  group: forge-x-ple-task1-official
+  cancel-in-progress: false
 
 jobs:
   task1:
