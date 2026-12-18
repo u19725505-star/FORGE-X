@@ -1,6 +1,8 @@
 name: PLE Task 1 resource preflight
 
 on:
+  push:
+    branches: [ple/official-harness-integration]
   workflow_dispatch:
 
 permissions:
