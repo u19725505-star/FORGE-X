@@ -1,0 +1,159 @@
+name: PLE Task 1 local-model development run
+
+on:
+  push:
+    branches:
+      - ple/task1-local-dev
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-x-ple-task1-local-dev
+  cancel-in-progress: false
+
+jobs:
+  task1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out FORGE-X
+        uses: actions/checkout@v5
+        with:
+          ref: ple/task1-local-dev
+
+      - name: Set up Node.js for Pi
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+
+      - name: Install locked Pi dependencies
+        run: npm ci --no-fund --no-audit
+
+      - name: Set up Python and uv
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Report runner capacity
+        run: |
+          echo "CPU count: $(nproc)"
+          free -h
+          df -h .
+          docker version
+
+      - name: Check out the pinned official PLE kit
+        uses: actions/checkout@v5
+        with:
+          repository: google-research/ple
+          ref: 5cf736f8b6e6f28eea71cae52de0c3bedaa88fa2
+          path: .ple-kit
+
+      - name: Install official PLE kit dependencies
+        run: uv sync --project .ple-kit
+
+      - name: Install and start Ollama
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true
+          OLLAMA_HOST=0.0.0.0:11434 \
+          OLLAMA_CONTEXT_LENGTH=16384 \
+          OLLAMA_NUM_PARALLEL=1 \
+          OLLAMA_KEEP_ALIVE=-1 \
+            nohup ollama serve >/tmp/ollama.log 2>&1 &
+          export OLLAMA_HOST=127.0.0.1:11434
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen3:1.7b
+          ollama list
+
+      - name: Prepare an isolated local-development copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --no-hardlinks "$GITHUB_WORKSPACE" /tmp/forge-x-local
+          cd /tmp/forge-x-local
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("submission.yaml")
+          s = p.read_text(encoding="utf-8")
+          old = "model_api: google-cloud/claude-opus-5-5"
+          new = "model_api: openai-compatible/qwen3:1.7b"
+          if old not in s:
+              raise SystemExit("Expected FORGE-X Google model declaration was not found.")
+          s = s.replace(old, new, 1)
+          s = s.replace(
+              "serve: /opt/harness/venv/bin/python {src}/serve.py",
+              "model_base_url: https://llm.example.org/v1\n"
+              "serve: /opt/harness/venv/bin/python {src}/serve.py",
+              1,
+          )
+          p.write_text(s, encoding="utf-8")
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add submission.yaml
+          git commit -m "Temporary local Qwen3 configuration for Task 1 dev run"
+
+      - name: Run only Task 1 with the free local model
+        working-directory: .ple-kit
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${HF_TOKEN:-}" ]; then
+            echo "::error::HF_TOKEN repository secret is missing."
+            exit 1
+          fi
+          cat >/tmp/ple-local.env <<EOF
+          HF_TOKEN=${HF_TOKEN}
+          MODEL_API_KEY=local-ollama
+          MODEL_BASE_URL=http://host.docker.internal:11434/v1
+          EOF
+          uv run --project . python eval/run.py /tmp/forge-x-local \
+            --tasks data-hall-device-takeoff \
+            --trials 1 \
+            --attempts 2 \
+            --env-file /tmp/ple-local.env \
+            --model-base-url http://host.docker.internal:11434/v1 \
+            --out /tmp/forge-x-task1-run
+
+      - name: Collect Task 1 outputs
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p task1-output
+          if [ -d /tmp/forge-x-local/artifacts ]; then
+            cp -a /tmp/forge-x-local/artifacts task1-output/
+          fi
+          if [ -d /tmp/forge-x-task1-run ]; then
+            cp -a /tmp/forge-x-task1-run task1-output/run
+          fi
+          if [ -f /tmp/ollama.log ]; then
+            cp /tmp/ollama.log task1-output/ollama.log
+          fi
+          if [ -d task1-output ]; then
+            find task1-output -maxdepth 4 -type f -printf '%p (%s bytes)\n' | head -200
+          fi
+
+      - name: Upload Task 1 run and artifacts for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-x-task1-local-dev
+          path: task1-output/
+          if-no-files-found: warn
+          retention-days: 14
