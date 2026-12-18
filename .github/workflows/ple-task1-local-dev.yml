@@ -101,7 +101,7 @@ jobs:
           s = s.replace(old, new, 1)
           s = s.replace(
               "serve: /opt/harness/venv/bin/python {src}/serve.py",
-              "model_base_url: https://llm.example.org/v1\n"
+              "model_base_url: http://host.docker.internal:11434/v1\n"
               "serve: /opt/harness/venv/bin/python {src}/serve.py",
               1,
           )
