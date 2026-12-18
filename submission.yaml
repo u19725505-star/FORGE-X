@@ -1,0 +1,10 @@
+# Intentionally unconfigured.
+# Do not submit this file to the official evaluator until the official PLE
+# submission schema and a user-selected model/agent route have been verified.
+benchmark: PLE
+model: null
+agent: null
+evaluation:
+  mode: official
+  task_id: data-hall-device-takeoff
+  enabled: false
