@@ -1,0 +1,54 @@
+name: PLE task execution record
+description: Track a single controlled PLE task run.
+title: "[PLE Task]: "
+labels: ["ple", "evaluation"]
+body:
+  - type: input
+    id: task_id
+    attributes:
+      label: Task ID
+      placeholder: data-hall-device-takeoff
+    validations:
+      required: true
+  - type: input
+    id: trial_id
+    attributes:
+      label: Trial ID
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Exact model API identifier
+    validations:
+      required: true
+  - type: input
+    id: harness_commit
+    attributes:
+      label: Harness commit SHA
+    validations:
+      required: true
+  - type: textarea
+    id: deliverable
+    attributes:
+      label: Deliverable path and hash
+    validations:
+      required: true
+  - type: textarea
+    id: verifier
+    attributes:
+      label: Verifier output and reward
+      description: Paste the actual evaluator output. Do not estimate or infer scores.
+    validations:
+      required: true
+  - type: checkboxes
+    id: compliance
+    attributes:
+      label: Provenance checks
+      options:
+        - label: Model identity matches the model used for the run.
+          required: true
+        - label: Artifact was exported by the official PLE runner.
+          required: true
+        - label: No credentials or gated dataset files are attached.
+          required: true
