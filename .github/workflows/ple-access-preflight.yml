@@ -1,0 +1,46 @@
+name: PLE Hugging Face access preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-dataset-access:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Hugging Face client
+        run: python -m pip install --upgrade huggingface_hub
+
+      - name: Verify gated PLE dataset access
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'PY'
+          import os
+          import sys
+          from huggingface_hub import HfApi
+
+          token = os.environ.get("HF_TOKEN")
+          if not token:
+              print("FAIL: GitHub Actions secret HF_TOKEN is missing or empty.")
+              sys.exit(1)
+
+          repo_id = "google/physical-engineerings-last-exam"
+          try:
+              api = HfApi(token=token)
+              files = api.list_repo_files(repo_id=repo_id, repo_type="dataset")
+          except Exception as exc:
+              print(f"FAIL: Hugging Face dataset access check failed: {type(exc).__name__}: {exc}")
+              sys.exit(1)
+
+          print(f"PASS: authenticated access to {repo_id}")
+          print(f"Visible repository files: {len(files)}")
+          print("No dataset files were downloaded. No model was called.")
+          PY
