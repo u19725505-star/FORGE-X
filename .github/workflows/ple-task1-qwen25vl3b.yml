@@ -113,6 +113,12 @@ jobs:
             exit 1
           fi
           cat >"$GITHUB_WORKSPACE/.github/ple-task1.Caddyfile" <<'CADDY'
+          {
+            # This isolated proxy does not need Caddy's admin API.
+            # Disabling it avoids collisions with runner-managed Caddy services.
+            admin off
+          }
+
           {$GATE_ADDRESS::8090} {
             @model {
               path /v1/*
@@ -129,6 +135,7 @@ jobs:
           }
           CADDY
           MODEL_API_KEY="$(openssl rand -hex 24)"
+          echo "::add-mask::$MODEL_API_KEY"
           echo "MODEL_API_KEY=$MODEL_API_KEY" >> "$GITHUB_ENV"
           printf 'MODEL_API_KEY=%s\n' "$MODEL_API_KEY" >/tmp/ple-task1-local.env
           nohup env MODEL_API_KEY="$MODEL_API_KEY" MODEL_SERVER=127.0.0.1:11434 caddy run --config "$GITHUB_WORKSPACE/.github/ple-task1.Caddyfile" >/tmp/caddy.log 2>&1 &
