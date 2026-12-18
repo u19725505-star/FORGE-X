@@ -57,6 +57,11 @@ jobs:
       - name: Install official PLE kit dependencies
         run: uv sync --project .ple-kit
 
+      - name: Install Harbor runner
+        run: |
+          uv tool install harbor==0.20.0 --with websockets
+          harbor --version
+
       - name: Install and start Ollama
         shell: bash
         run: |
