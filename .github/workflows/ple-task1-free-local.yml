@@ -1,0 +1,155 @@
+name: PLE Task 1 free local-model pilot
+
+on:
+  push:
+    branches:
+      - ple/task1-local-dev
+    paths:
+      - .github/workflows/ple-task1-free-local.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forge-x-ple-task1-free-local
+  cancel-in-progress: false
+
+jobs:
+  task1:
+    # Public-repository standard GitHub-hosted runner; no paid model endpoint.
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out FORGE-X pilot branch
+        uses: actions/checkout@v5
+        with:
+          ref: ple/task1-local-dev
+
+      - name: Preflight free runner and gated dataset access
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${HF_TOKEN:-}" || { echo "::error::HF_TOKEN repository secret is missing; stopping before model download or task execution."; exit 1; }
+          echo "Runner resources:"
+          nproc
+          free -h
+          df -h /
+          echo "Docker:"
+          docker version
+          echo "No paid model proxy, cloud endpoint, or API key will be used."
+
+      - name: Install Python and uv
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Check out pinned official PLE kit
+        uses: actions/checkout@v5
+        with:
+          repository: google-research/ple
+          ref: 5cf736f8b6e6f28eea71cae52de0c3bedaa88fa2
+          path: .ple-kit
+
+      - name: Install official kit and Harbor
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv sync --project .ple-kit
+          uv tool install harbor==0.20.0 --with websockets
+
+      - name: Start free local vision model
+        shell: bash
+        env:
+          OLLAMA_HOST: 0.0.0.0:11434
+          OLLAMA_NUM_PARALLEL: "1"
+          OLLAMA_MAX_LOADED_MODELS: "1"
+          OLLAMA_NUM_THREADS: "2"
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          nohup ollama serve >/tmp/ollama.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:11434/api/tags >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:11434/api/tags >/dev/null
+          ollama pull qwen2.5vl:3b
+          curl -fsS http://127.0.0.1:11434/v1/models
+          echo "Local Qwen2.5-VL 3B endpoint is ready; this is an open-weight local model, not a sponsored Gemini call."
+
+      - name: Run Task 1 only (one trial, no paid proxy)
+        working-directory: .ple-kit
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MODEL_API_KEY: ollama
+          OLLAMA_HOST: 0.0.0.0:11434
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$GITHUB_WORKSPACE/submission.yaml" /tmp/submission.yaml.stage2
+          cp "$GITHUB_WORKSPACE/harness.py" /tmp/harness.py.stage2
+          restore_files() {
+            cp /tmp/submission.yaml.stage2 "$GITHUB_WORKSPACE/submission.yaml"
+            cp /tmp/harness.py.stage2 "$GITHUB_WORKSPACE/harness.py"
+          }
+          trap restore_files EXIT
+
+          # The competition rules allow local open-weight development runs.
+          # Keep Gemini 4 Neon as the committed Stage 2 target; override only
+          # the ephemeral evaluation copy for this Task 1 experiment.
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("$GITHUB_WORKSPACE/submission.yaml")
+          s = p.read_text()
+          old = "model_api: google-cloud/gemini-4-neon"
+          new = "model_api: openai-compatible/qwen2.5vl:3b"
+          assert old in s, "Expected Stage 2 Gemini 4 Neon declaration not found"
+          p.write_text(s.replace(old, new, 1))
+          p = Path("$GITHUB_WORKSPACE/harness.py")
+          s = p.read_text()
+          old = 'UNKNOWN_MODEL = {"input": ["text"], "contextWindow": 128000, "maxTokens": 16384}'
+          new = 'UNKNOWN_MODEL = {"input": ["text", "image"], "contextWindow": 32768, "maxTokens": 8192}'
+          assert old in s, "Expected Pi fallback model capabilities not found"
+          p.write_text(s.replace(old, new, 1))
+          PY
+
+          cat >/tmp/ple-task1-local.env <<EOF
+          HF_TOKEN=${HF_TOKEN}
+          MODEL_API_KEY=ollama
+          EOF
+
+          uv run --project . python eval/run.py "$GITHUB_WORKSPACE" \
+            --tasks data-hall-device-takeoff \
+            --trials 1 \
+            --attempts 1 \
+            --model-base-url http://localhost:11434/v1 \
+            --env-file /tmp/ple-task1-local.env
+
+      - name: Restore Stage 2 declaration and collect run evidence
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          if [ -f /tmp/submission.yaml.stage2 ]; then cp /tmp/submission.yaml.stage2 submission.yaml; fi
+          if [ -f /tmp/harness.py.stage2 ]; then cp /tmp/harness.py.stage2 harness.py; fi
+          mkdir -p task1-evidence
+          [ ! -d artifacts ] || cp -a artifacts task1-evidence/
+          [ ! -d runs ] || cp -a runs task1-evidence/
+          [ ! -f /tmp/ollama.log ] || cp /tmp/ollama.log task1-evidence/
+          git status --short
+          grep -Fx 'model_api: google-cloud/gemini-4-neon' submission.yaml
+
+      - name: Upload Task 1 results and artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-x-task1-qwen2.5vl-3b-local-pilot
+          path: task1-evidence/
+          if-no-files-found: warn
+          retention-days: 30
