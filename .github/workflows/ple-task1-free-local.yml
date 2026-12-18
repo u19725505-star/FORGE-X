@@ -1,5 +1,6 @@
 name: PLE Task 1 free local-model pilot
 # One-task, one-trial, no-paid-endpoint experiment.
+# Execution policy: this workflow is the only Task 1 run; do not fan out or matrix jobs.
 
 on:
   push:
