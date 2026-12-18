@@ -1,0 +1,11 @@
+project:
+  name: FORGE-X
+  version: 0.1.0
+paths:
+  artifacts: artifacts
+  evidence: artifacts/evidence
+execution:
+  network_access: false
+  paid_services: false
+  require_explicit_model: true
+  official_evaluation_only: false
