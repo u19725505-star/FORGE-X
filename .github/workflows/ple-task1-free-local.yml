@@ -104,14 +104,16 @@ jobs:
           # Keep Gemini 4 Neon as the committed Stage 2 target; override only
           # the ephemeral evaluation copy for this Task 1 experiment.
           python - <<'PY'
+          import os
           from pathlib import Path
-          p = Path("$GITHUB_WORKSPACE/submission.yaml")
+          root = Path(os.environ["GITHUB_WORKSPACE"])
+          p = root / "submission.yaml"
           s = p.read_text()
           old = "model_api: google-cloud/gemini-4-neon"
           new = "model_api: openai-compatible/qwen2.5vl:3b"
           assert old in s, "Expected Stage 2 Gemini 4 Neon declaration not found"
           p.write_text(s.replace(old, new, 1))
-          p = Path("$GITHUB_WORKSPACE/harness.py")
+          p = root / "harness.py"
           s = p.read_text()
           old = 'UNKNOWN_MODEL = {"input": ["text"], "contextWindow": 128000, "maxTokens": 16384}'
           new = 'UNKNOWN_MODEL = {"input": ["text", "image"], "contextWindow": 32768, "maxTokens": 8192}'
