@@ -8,6 +8,8 @@ venv/
 .env
 .env.*
 !.env.example
+node_modules/
+.ple-kit/
 artifacts/*
 !artifacts/.gitkeep
 dist/
