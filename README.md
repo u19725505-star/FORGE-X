@@ -4,25 +4,29 @@ A Pi-based engineering-task execution harness and reproducible evidence foundati
 
 ## Current status
 
-- Stage 2 target model: `google-cloud/claude-opus-5-5` in `submission.yaml` (one of the competition-supported identifiers).
+- Submission target: the Google-sponsored PLE competition models; current supported identifiers are listed in the live competition guide and official kit.
 - Credentials: no API keys or service credentials are committed.
 - Cost: no paid model proxy or cloud service is configured or started.
 - Dataset access: the gated PLE dataset is accessible through the repository's Hugging Face Actions secret.
 - Harness: official PLE-kit validation and Docker bundle build passed in GitHub Actions.
 - Development artifacts: **not yet generated**. `artifacts/` currently contains only a placeholder; no dev score or engineering deliverable is claimed.
-- Notebooks: Kaggle notebooks are not required for submission. They may be used as an optional local-model host if a suitable free GPU runtime is available.
+- Notebooks: Kaggle notebooks are not required by the PLE harness workflow.
 
 ## Competition submission requirements
 
-The official entry is a Kaggle Writeup (maximum 2,000 words), not a direct submission on ple-bench.com. It must cover all five Stage 1 rubric criteria and include a Media Gallery cover image plus three evidence-based figures: architecture, score versus cost, and failure breakdown across the 29 public dev tasks.
+The competition entry is a GitHub harness and its public-dev-set artifacts, submitted through the Kaggle competition. Follow the live [PLE competition guide](https://ple-bench.com/competition/guide), Kaggle rules, and the pinned official kit documentation for the final writeup and submission format. Do not assume that a local benchmark run or a passing Docker build is a submitted entry.
 
-The Writeup's Project Links must point to this GitHub repository, and its top must identify the exact 40-character commit SHA. That same commit must contain `submission.yaml`, `serve.py`, `harness.py`, an Apache-2.0 or MIT license, and the unpacked `artifacts/` directory. It must pass the official kit's `check` and `artifacts` commands.
+The repository entry needs `submission.yaml`, `serve.py`, `harness.py`, the required license, and the artifacts exported by the official `eval/run.py` workflow. Run the current official `kit check`, `kit artifacts`, and offline artifact-grading commands before submission. Any Kaggle Writeup requirements (word limit, project link, commit SHA, gallery images, or figures) must be taken from the live competition page and its current rules.
 
 ## Model and artifact policy
 
-The competition accepts only the eleven official `google-cloud/*` model identifiers for Stage 2. Local development is different: the official rules permit generating dev artifacts with a self-hosted open-weight model or a personal API/subscription model, then switching `model_api` back to the chosen official `google-cloud/*` identifier before the submission commit. The Writeup must disclose the local harness model and judge setup used to generate dev scores. Organizers re-score committed artifacts with their official judge.
+**Important: follow the current live rules, not the earlier local-model workaround described in prior planning notes.** The current [PLE competition guide](https://ple-bench.com/competition/guide) says competition entries use Google-sponsored models and that personal API keys and independently hosted model servers are not accepted. The official [local-model documentation](https://github.com/google-research/ple/blob/main/docs/local-models.md) describes self-hosted or personal-key models as local experiments only; those entries are not submission-ready. The official [rules](https://github.com/google-research/ple/blob/main/docs/rules.md) require committed artifacts to be exported by `eval/run.py` using the same `model_api` the harness actually calls.
 
-Do not start a paid Vertex AI proxy. Keep all credentials outside the repository (for example, in an ignored local env file or GitHub Actions secrets). Do not commit artifacts until they have actually been exported by the official `eval/run.py` workflow and reviewed. Do not invent scores, ablations, model comparisons, or failure categories.
+The documented local proxy for `google-cloud/*` models uses the participant's Google Cloud project and can incur charges. **Do not start it** under the $0 budget constraint. Do not use a Kaggle-hosted open-weight model or personal API key to create purported submission artifacts unless the organizers explicitly confirm in writing that this is permitted under the current competition rules.
+
+Current blocker: we have not established a no-cost, authorized way to call the sponsored model during local development. Ask the organizers whether a participant-accessible development endpoint or credits are available, and whether any special artifact-generation exception applies. Until that is resolved, do not launch the dev task or claim an artifact score.
+
+Keep all credentials outside the repository. Do not commit artifacts until they have actually been exported by the official workflow and reviewed. Do not invent scores, ablations, model comparisons, or failure categories.
 
 ## Harness architecture
 
