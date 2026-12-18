@@ -46,8 +46,8 @@ The GitHub Actions preflight downloads only `task.toml`, checks the required tas
 
 ## Development evaluation sequence
 
-1. Select a no-cost local/self-hosted model that supports reliable tool calls and can be reached by the Dockerized serve and verifier containers.
-2. Run only Task 1 as a controlled pilot; inspect the real deliverable and verifier output before proceeding.
+1. Do not launch `eval/run.py` locally until an authorized Google-sponsored model endpoint and credentials are available. The evaluator-injected key is for official evaluation; local development of `google-cloud/*` models requires the documented Vertex AI proxy (which can incur charges) or an organizer-provided development endpoint.
+2. Once authorized no-cost access is confirmed, run only Task 1 (`data-hall-device-takeoff`) as a controlled pilot; inspect the actual deliverable ZIP and verifier output before proceeding.
 3. Run the remaining public dev tasks, keeping results, runtime, token usage, and costs traceable.
 4. Run at least one second model across the 29 dev tasks for the cross-model rubric criterion, if compute access permits.
 5. Export artifacts with the official `uv run python eval/run.py` workflow. Run `uv run python -m kit artifacts`, `uv run python -m kit check`, and the offline artifact grading command.
